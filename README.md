@@ -11,6 +11,8 @@ The application must never report an active VPN connection unless the native VPN
 
 - Expo / React Native application shell.
 - Local VLESS URI validation and profile preview.
+- Android local Expo module registers the protected `VpnService` and exposes the system consent/status bridge.
+- The service intentionally does not create a TUN interface until the VLESS packet engine is integrated.
 - No VPN tunnel is created yet.
 - No server catalog, account service, billing, or remote telemetry is connected yet.
 
