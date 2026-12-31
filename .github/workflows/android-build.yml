@@ -15,6 +15,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  build-xray-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: modules/vlesshub-vpn/xray-bridge/go.mod
+
+      - name: Configure Android NDK
+        run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install pinned gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          gomobile init
+
+      - name: Resolve Xray dependencies
+        working-directory: modules/vlesshub-vpn/xray-bridge
+        run: go mod tidy
+
+      - name: Build Xray Android AAR
+        working-directory: modules/vlesshub-vpn/xray-bridge
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          gomobile bind -target=android -androidapi 24 -javapkg com.vlesshub.xray \
+            -o "$GITHUB_WORKSPACE/artifacts/xraybridge.aar" .
+
+      - name: Upload Xray Android AAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: vlesshub-xray-android-aar
+          path: artifacts/xraybridge.aar
+          if-no-files-found: error
+          retention-days: 7
   assemble-debug:
     runs-on: ubuntu-latest
     timeout-minutes: 40
