@@ -13,6 +13,14 @@ export type NetworkObservation = {
   metered: boolean;
 };
 
+export type NetworkDiagnostics = NetworkObservation & {
+  observedDurationMs: number;
+  networkChangesLast15Min: number;
+  millisecondsSinceLastChange: number | null;
+  latencyMs: number | null;
+  packetLossPercent: number | null;
+};
+
 type VlessHubVpnNative = {
   hasPermission(): boolean;
   requestPermission(): Promise<boolean>;
@@ -22,7 +30,7 @@ type VlessHubVpnNative = {
   start(): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
-  getNetworkObservation(): NetworkObservation;
+  getNetworkObservation(): NetworkObservation;\n  getNetworkDiagnostics(): NetworkDiagnostics;
 };
 
 const nativeModule =
@@ -53,6 +61,17 @@ export const vpnRuntime = {
       accessNetworkKind: 'unknown',
       validated: false,
       metered: true,
+    },
+  getNetworkDiagnostics: (): NetworkDiagnostics =>
+    nativeModule?.getNetworkDiagnostics() ?? {
+      accessNetworkKind: 'unknown',
+      validated: false,
+      metered: true,
+      observedDurationMs: 0,
+      networkChangesLast15Min: 0,
+      millisecondsSinceLastChange: null,
+      latencyMs: null,
+      packetLossPercent: null,
     },
   getStatus: (): VpnRuntimeStatus =>
     nativeModule?.getStatus() ?? {
