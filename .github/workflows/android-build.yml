@@ -123,7 +123,8 @@ jobs:
           unzip -l android/app/libs/xraybridge.aar | grep -q 'com/vlesshub/xray/xraybridge/Xraybridge.class'
           mkdir -p /tmp/xray-aar-check
           unzip -oq android/app/libs/xraybridge.aar 'jni/arm64-v8a/*.so' 'jni/x86_64/*.so' -d /tmp/xray-aar-check
-          readelf_bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          readelf_bin="$(command -v readelf)"
+          test -n "$readelf_bin"
           for so in /tmp/xray-aar-check/jni/*/*.so; do
             while read -r alignment; do
               value=$((alignment))
