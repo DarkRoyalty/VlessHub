@@ -13,9 +13,20 @@ import {
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
 import { vpnRuntime } from './modules/vlesshub-vpn/src';
 
+type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'>;
+
+const toProfileSummary = (value: VlessProfile): VlessProfileSummary => ({
+  name: value.name,
+  address: value.address,
+  port: value.port,
+  security: value.security,
+  network: value.network,
+});
+
 const App = () => {
   const [link, setLink] = useState('');
-  const [profile, setProfile] = useState<VlessProfile | null>(null);
+  // UI state contains display-safe fields only; UUID and transport secrets stay out of React state.
+  const [profile, setProfile] = useState<VlessProfileSummary | null>(null);
   const [error, setError] = useState('');
   const [storageReady, setStorageReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -31,7 +42,7 @@ const App = () => {
             throw new Error('Stored profile data has an invalid shape');
           }
           if (parsed.length > 0) {
-            setProfile(parsed[0]);
+            setProfile(toProfileSummary(parsed[0]));
           }
         }
         setStorageReady(true);
@@ -54,7 +65,7 @@ const App = () => {
     setSaving(true);
     try {
       await vpnRuntime.saveProfiles(JSON.stringify([result.profile]));
-      setProfile(result.profile);
+      setProfile(toProfileSummary(result.profile));
       setError('');
       setLink('');
     } catch {
