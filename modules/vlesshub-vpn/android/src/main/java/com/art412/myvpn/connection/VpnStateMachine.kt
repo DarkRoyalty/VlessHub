@@ -179,9 +179,13 @@ object VpnStateMachine {
    * Never pass exception messages, profile URIs, addresses, or credentials.
    */
   private fun sanitizeErrorCode(value: String): String {
-    val normalized = value.uppercase()
-      .filter { it in 'A'..'Z' || it in '0'..'9' || it == '_' }
-      .take(48)
-    return normalized.ifBlank { ERROR_RUNTIME_FAILURE }
+    // Whitelist stable identifiers; never normalize arbitrary exception text
+    // because it may contain addresses, profile data, or credentials.
+    return when (value) {
+      ERROR_RUNTIME_NOT_READY -> ERROR_RUNTIME_NOT_READY
+      ERROR_NETWORK_UNAVAILABLE -> ERROR_NETWORK_UNAVAILABLE
+      ERROR_RUNTIME_FAILURE -> ERROR_RUNTIME_FAILURE
+      else -> ERROR_RUNTIME_FAILURE
+    }
   }
 }
