@@ -1,12 +1,94 @@
 package com.art412.myvpn
 
 import android.app.Activity
+import android.content.Context
 import android.net.VpnService
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import org.json.JSONArray
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 private const val VPN_PERMISSION_REQUEST_CODE = 7412
+private const val PROFILE_PREFS = "vlesshub_secure_profiles"
+private const val PROFILE_KEY = "encrypted_profiles"
+private const val PROFILE_KEY_ALIAS = "vlesshub_profiles_aes_key"
+private const val MAX_PROFILE_JSON_LENGTH = 1_048_576
+private const val MAX_PROFILE_COUNT = 100
+
+private object SecureProfileStorage {
+  private fun key(): SecretKey {
+    val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (keyStore.getKey(PROFILE_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(
+      KeyGenParameterSpec.Builder(
+        PROFILE_KEY_ALIAS,
+        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+      )
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .setRandomizedEncryptionRequired(true)
+        .build()
+    )
+    return generator.generateKey()
+  }
+
+  private fun validate(json: String) {
+    require(json.length <= MAX_PROFILE_JSON_LENGTH) { "Profile data is too large" }
+    val profiles = JSONArray(json)
+    require(profiles.length() <= MAX_PROFILE_COUNT) { "Too many profiles" }
+  }
+
+  fun save(context: Context, json: String) {
+    validate(json)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key())
+    val encrypted = cipher.doFinal(json.toByteArray(StandardCharsets.UTF_8))
+    val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+    val payload = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+    check(
+      context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(PROFILE_KEY, "$iv:$payload")
+        .commit()
+    ) { "Could not persist encrypted profiles" }
+  }
+
+  fun load(context: Context): String? {
+    val stored = context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
+      .getString(PROFILE_KEY, null) ?: return null
+    val parts = stored.split(":", limit = 2)
+    require(parts.size == 2) { "Stored profile data is invalid" }
+
+    val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+    val encrypted = Base64.decode(parts[1], Base64.NO_WRAP)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+    val json = String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
+    validate(json)
+    return json
+  }
+
+  fun clear(context: Context) {
+    check(
+      context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .remove(PROFILE_KEY)
+        .commit()
+    ) { "Could not clear encrypted profiles" }
+  }
+}
 
 class VlessHubVpnModule : Module() {
   private var permissionPromise: Promise? = null
@@ -62,6 +144,38 @@ class VlessHubVpnModule : Module() {
       } catch (error: Exception) {
         permissionPromise = null
         promise.reject("VPN_PERMISSION_LAUNCH_FAILED", error.message ?: "Could not open VPN permission dialog", error)
+      }
+    }
+
+    AsyncFunction("saveProfiles") { json: String, promise: Promise ->
+      try {
+        val context = appContext.reactContext
+          ?: throw IllegalStateException("Android context is unavailable")
+        SecureProfileStorage.save(context, json)
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("PROFILE_STORAGE_SAVE_FAILED", "Could not securely save profiles", error)
+      }
+    }
+
+    AsyncFunction("loadProfiles") { promise: Promise ->
+      try {
+        val context = appContext.reactContext
+          ?: throw IllegalStateException("Android context is unavailable")
+        promise.resolve(SecureProfileStorage.load(context))
+      } catch (error: Exception) {
+        promise.reject("PROFILE_STORAGE_LOAD_FAILED", "Could not securely load profiles", error)
+      }
+    }
+
+    AsyncFunction("clearProfiles") { promise: Promise ->
+      try {
+        val context = appContext.reactContext
+          ?: throw IllegalStateException("Android context is unavailable")
+        SecureProfileStorage.clear(context)
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("PROFILE_STORAGE_CLEAR_FAILED", "Could not clear saved profiles", error)
       }
     }
 
