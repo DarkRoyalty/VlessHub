@@ -7,6 +7,12 @@ export type VpnRuntimeStatus = {
   tunnelEstablished: boolean;
 };
 
+export type NetworkObservation = {
+  accessNetworkKind: 'wifi' | 'cellular' | 'ethernet' | 'bluetooth' | 'wifi_aware' | 'vpn' | 'other' | 'none' | 'unknown';
+  validated: boolean;
+  metered: boolean;
+};
+
 type VlessHubVpnNative = {
   hasPermission(): boolean;
   requestPermission(): Promise<boolean>;
@@ -16,6 +22,7 @@ type VlessHubVpnNative = {
   start(): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
+  getNetworkObservation(): NetworkObservation;
 };
 
 const nativeModule =
@@ -41,6 +48,12 @@ export const vpnRuntime = {
       ? nativeModule.start()
       : Promise.reject(new Error('Android VPN service is unavailable.')),
   stop: () => nativeModule?.stop() ?? false,
+  getNetworkObservation: (): NetworkObservation =>
+    nativeModule?.getNetworkObservation() ?? {
+      accessNetworkKind: 'unknown',
+      validated: false,
+      metered: true,
+    },
   getStatus: (): VpnRuntimeStatus =>
     nativeModule?.getStatus() ?? {
       state: 'engine_not_ready',
