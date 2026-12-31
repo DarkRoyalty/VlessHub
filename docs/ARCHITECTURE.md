@@ -63,9 +63,17 @@ Premium entitlement can unlock product features or access to managed endpoints, 
 
 The local Expo module lives in `modules/vlesshub-vpn`. It registers `VlessHubVpnService` with `BIND_VPN_SERVICE`, exposes the system VPN-consent flow, and reports an explicit `engine_not_ready` state. The service currently stops immediately if invoked; it does not create a TUN interface, capture traffic, or claim a connection. This is intentional until the VLESS engine can safely process packets. Build with `npx expo prebuild --clean` followed by an Android native build; the module has not yet been compiled or device-tested in this repository workflow.
 
-## VPN runtime candidate
+## VPN runtime candidate and integration constraints
 
-The current candidate is upstream Xray-core with its documented Android TUN integration. Xray-core documents obtaining the TUN file descriptor from Android `VpnService` and passing it to Xray (`xray.tun.fd` / `XRAY_TUN_FD`), including Android library integration through `gomobile bind`. Its repository is licensed under MPL-2.0. Before shipping, pin an exact upstream revision, build reproducibly for supported Android ABIs, audit the full transitive dependency/license inventory, preserve required notices, and publish source for any covered modifications as required by MPL-2.0. This is a technical candidate, not yet an integrated or tested runtime.
+The selected integration target for the first reproducible build is upstream **Xray-core v26.12.22**, pinned to release commit `cb0b20e` (tag `v26.12.22`). The upstream `go.mod` declares **Go 1.27**. Do not follow the moving `main` branch in release builds.
+
+The upstream Android TUN implementation accepts the file descriptor created by Android `VpnService` through `xray.tun.fd` / `XRAY_TUN_FD`. The upstream TUN documentation also describes binding Xray's outbound sockets to the physical network interface through `autoOutboundsInterface`; Android needs the interface name. This must be part of the runtime design so Xray's own connections do not loop back into the VPN TUN. If the interface cannot be identified or bound, startup must fail closed instead of silently routing those sockets through the TUN.
+
+The expected native boundary is a small Go wrapper exposed to Kotlin through `gomobile bind -target=android`. The Android service owns the `VpnService` lifecycle and TUN descriptor; the wrapper owns Xray instance startup, stop, and error propagation. Do not report `connected` until the engine has started successfully and the TUN is established. On any partial-start failure, close the Xray instance and the TUN descriptor before returning to `idle` or `error`.
+
+Xray-core is licensed under MPL-2.0. Before distributing an APK, audit the full transitive dependency/license inventory, preserve upstream notices, provide the corresponding source for covered executable components and any covered modifications as required by MPL-2.0, and verify supported Android ABIs and current Android native-library alignment requirements.
+
+**Status:** the upstream version and Android integration contract have been verified, but no Xray code or binary has been added to this repository. The current Android service still does not create a TUN interface or start an engine.
 
 ## Decisions still requiring infrastructure work
 
