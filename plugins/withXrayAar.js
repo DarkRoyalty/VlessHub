@@ -2,7 +2,8 @@ const { withAppBuildGradle } = require('@expo/config-plugins');
 
 module.exports = function withXrayAar(config) {
   return withAppBuildGradle(config, (mod) => {
-    const dependency = "    implementation files('libs/xraybridge.aar')\\n";
+    const newline = String.fromCharCode(10);
+    const dependency = "    implementation files('libs/xraybridge.aar')" + newline;
     if (!mod.modResults.contents.includes("libs/xraybridge.aar")) {
       const marker = 'dependencies {';
       const index = mod.modResults.contents.indexOf(marker);
@@ -12,7 +13,7 @@ module.exports = function withXrayAar(config) {
       const insertAt = index + marker.length;
       mod.modResults.contents =
         mod.modResults.contents.slice(0, insertAt) +
-        "\\n" + dependency +
+        newline + dependency +
         mod.modResults.contents.slice(insertAt);
     }
     return mod;
