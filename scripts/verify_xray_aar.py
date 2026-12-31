@@ -15,7 +15,7 @@ BRIDGE_CLASS = "com/vlesshub/xray/xraybridge/Xraybridge.class"
 
 
 def verify_elf(payload: bytes, label: str) -> None:
-    if payload[:4] != b"\\x7fELF":
+    if payload[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)):
         raise ValueError(f"{label}: invalid ELF magic")
     if len(payload) < 64 or payload[4] != 2 or payload[5] != 1:
         raise ValueError(f"{label}: expected a 64-bit little-endian ELF file")
