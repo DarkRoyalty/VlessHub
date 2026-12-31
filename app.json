@@ -15,6 +15,9 @@
       "eas": {
         "projectId": "0eb39019-ed91-4802-82dc-4505fdbe3a20"
       }
-    }
+    },
+    "plugins": [
+      "./plugins/withXrayAar"
+    ]
   }
 }
