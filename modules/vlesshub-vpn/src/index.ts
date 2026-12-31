@@ -10,6 +10,9 @@ export type VpnRuntimeStatus = {
 type VlessHubVpnNative = {
   hasPermission(): boolean;
   requestPermission(): Promise<boolean>;
+  saveProfiles(json: string): Promise<void>;
+  loadProfiles(): Promise<string | null>;
+  clearProfiles(): Promise<void>;
   start(): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
@@ -20,6 +23,9 @@ const nativeModule =
     ? requireNativeModule<VlessHubVpnNative>('VlessHubVpn')
     : null;
 
+const unavailable = () =>
+  Promise.reject(new Error('Secure profile storage is available only in an Android native build.'));
+
 export const vpnRuntime = {
   isAvailable: Platform.OS === 'android' && nativeModule !== null,
   hasPermission: () => nativeModule?.hasPermission() ?? false,
@@ -27,6 +33,9 @@ export const vpnRuntime = {
     nativeModule
       ? nativeModule.requestPermission()
       : Promise.reject(new Error('Android VPN service is available only in an Android native build.')),
+  saveProfiles: (json: string) => nativeModule ? nativeModule.saveProfiles(json) : unavailable(),
+  loadProfiles: () => nativeModule ? nativeModule.loadProfiles() : unavailable(),
+  clearProfiles: () => nativeModule ? nativeModule.clearProfiles() : unavailable(),
   start: () =>
     nativeModule
       ? nativeModule.start()
