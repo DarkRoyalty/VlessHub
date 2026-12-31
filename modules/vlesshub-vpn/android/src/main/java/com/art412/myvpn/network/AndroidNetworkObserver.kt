@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.SystemClock
+import java.util.ArrayDeque
 
 /**
  * Passive network observation for diagnostics only.
@@ -24,6 +26,27 @@ data class NetworkObservation(
   )
 }
 
+data class NetworkDiagnosticsSnapshot(
+  val observation: NetworkObservation,
+  val observedDurationMs: Long,
+  val networkChangesLast15Min: Int,
+  val millisecondsSinceLastChange: Long?,
+  // Active RTT and packet-loss probes are deliberately not performed.
+  val latencyMs: Long? = null,
+  val packetLossPercent: Double? = null
+) {
+  fun asMap(): Map<String, Any?> = mapOf(
+    "accessNetworkKind" to observation.accessNetworkKind,
+    "validated" to observation.validated,
+    "metered" to observation.metered,
+    "observedDurationMs" to observedDurationMs,
+    "networkChangesLast15Min" to networkChangesLast15Min,
+    "millisecondsSinceLastChange" to millisecondsSinceLastChange,
+    "latencyMs" to latencyMs,
+    "packetLossPercent" to packetLossPercent
+  )
+}
+
 class AndroidNetworkObserver(
   context: Context,
   private val onChanged: (NetworkObservation) -> Unit
@@ -40,6 +63,11 @@ class AndroidNetworkObserver(
 
   @Volatile
   private var registered = false
+
+  private val startedAtMs = SystemClock.elapsedRealtime()
+  private var lastChangedAtMs: Long? = null
+  private val changeTimesMs = ArrayDeque<Long>()
+  private val diagnosticsLock = Any()
 
   private val callback = object : ConnectivityManager.NetworkCallback() {
     override fun onAvailable(network: Network) {
@@ -71,6 +99,26 @@ class AndroidNetworkObserver(
 
   fun snapshot(): NetworkObservation = current
 
+  fun diagnosticsSnapshot(): NetworkDiagnosticsSnapshot {
+    val now = SystemClock.elapsedRealtime()
+    synchronized(diagnosticsLock) {
+      pruneOldChanges(now)
+      return NetworkDiagnosticsSnapshot(
+        observation = current,
+        observedDurationMs = (now - startedAtMs).coerceAtLeast(0L),
+        networkChangesLast15Min = changeTimesMs.size,
+        millisecondsSinceLastChange = lastChangedAtMs?.let { (now - it).coerceAtLeast(0L) }
+      )
+    }
+  }
+
+  private fun pruneOldChanges(now: Long) {
+    val windowStart = now - 15L * 60L * 1000L
+    while (changeTimesMs.isNotEmpty() && changeTimesMs.peekFirst() < windowStart) {
+      changeTimesMs.removeFirst()
+    }
+  }
+
   private fun readObservation(network: Network?): NetworkObservation {
     if (network == null) return NetworkObservation("none", false, true)
     val capabilities = connectivityManager.getNetworkCapabilities(network)
@@ -99,6 +147,12 @@ class AndroidNetworkObserver(
   private fun publish(observation: NetworkObservation) {
     if (observation != current) {
       current = observation
+      val now = SystemClock.elapsedRealtime()
+      synchronized(diagnosticsLock) {
+        lastChangedAtMs = now
+        changeTimesMs.addLast(now)
+        pruneOldChanges(now)
+      }
       onChanged(observation)
     }
   }
