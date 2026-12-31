@@ -2,16 +2,18 @@ const { withAppBuildGradle } = require('@expo/config-plugins');
 
 module.exports = function withXrayAar(config) {
   return withAppBuildGradle(config, (mod) => {
-    const dependency = "    implementation files('libs/xraybridge.aar')\n";
+    const dependency = "    implementation files('libs/xraybridge.aar')\\n";
     if (!mod.modResults.contents.includes("libs/xraybridge.aar")) {
-      const match = mod.modResults.contents.match(/dependencies\\s*\\{/);
-      if (!match) {
+      const marker = 'dependencies {';
+      const index = mod.modResults.contents.indexOf(marker);
+      if (index < 0) {
         throw new Error('VlessHub: could not find app dependencies block for Xray AAR');
       }
-      mod.modResults.contents = mod.modResults.contents.replace(
-        match[0],
-        match[0] + "\n" + dependency
-      );
+      const insertAt = index + marker.length;
+      mod.modResults.contents =
+        mod.modResults.contents.slice(0, insertAt) +
+        "\\n" + dependency +
+        mod.modResults.contents.slice(insertAt);
     }
     return mod;
   });
