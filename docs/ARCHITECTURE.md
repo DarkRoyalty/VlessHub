@@ -59,6 +59,10 @@ Premium entitlement can unlock product features or access to managed endpoints, 
 5. **Managed service:** server catalog, account API, endpoint provisioning, health checks and entitlement service.
 6. **Commercial release:** Play Billing, privacy disclosures, data safety declarations, policy review, staged rollout and operational monitoring.
 
+## Android native foundation status
+
+The local Expo module lives in `modules/vlesshub-vpn`. It registers `VlessHubVpnService` with `BIND_VPN_SERVICE`, exposes the system VPN-consent flow, and reports an explicit `engine_not_ready` state. The service currently stops immediately if invoked; it does not create a TUN interface, capture traffic, or claim a connection. This is intentional until the VLESS engine can safely process packets. Build with `npx expo prebuild --clean` followed by an Android native build; the module has not yet been compiled or device-tested in this repository workflow.
+
 ## VPN runtime candidate
 
 The current candidate is upstream Xray-core with its documented Android TUN integration. Xray-core documents obtaining the TUN file descriptor from Android `VpnService` and passing it to Xray (`xray.tun.fd` / `XRAY_TUN_FD`), including Android library integration through `gomobile bind`. Its repository is licensed under MPL-2.0. Before shipping, pin an exact upstream revision, build reproducibly for supported Android ABIs, audit the full transitive dependency/license inventory, preserve required notices, and publish source for any covered modifications as required by MPL-2.0. This is a technical candidate, not yet an integrated or tested runtime.
