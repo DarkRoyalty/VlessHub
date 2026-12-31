@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { parseVlessUri, VlessProfile } from './src/core/vless/parseVlessUri';
+import { parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
 
 const App = () => {
   const [link, setLink] = useState('');
