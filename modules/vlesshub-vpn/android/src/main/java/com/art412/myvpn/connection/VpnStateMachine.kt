@@ -148,9 +148,30 @@ object VpnStateMachine {
         status.state == VpnState.CONNECTING &&
           status.profileId == event.profileId &&
           status.operationId == event.operationId
+
+      is VpnEvent.RuntimeReady ->
+        event.engineReady && event.tunnelEstablished &&
+          status.state == VpnState.CONNECTED &&
+          status.profileId == event.profileId &&
+          status.operationId == event.operationId
+
+      is VpnEvent.NetworkUnavailable ->
+        status.state == VpnState.RECONNECTING &&
+          status.operationId == event.operationId &&
+          status.safeErrorCode == ERROR_NETWORK_UNAVAILABLE
+
+      is VpnEvent.RuntimeHealthConfirmed ->
+        event.engineReady && event.tunnelEstablished &&
+          status.state == VpnState.CONNECTED &&
+          status.operationId == event.operationId
+
+      is VpnEvent.RuntimeFailed ->
+        status.state == VpnState.ERROR &&
+          status.operationId == event.operationId &&
+          status.safeErrorCode == sanitizeErrorCode(event.safeErrorCode)
+
       is VpnEvent.StopCompleted -> status == VpnStatus()
       VpnEvent.ResetError -> status.state == VpnState.IDLE
-      else -> false
     }
 
   /**
