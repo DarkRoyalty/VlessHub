@@ -59,6 +59,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           gomobile bind -target=android -androidapi 24 -javapkg com.vlesshub.xray \
+            -ldflags=-checklinkname=0 \
             -o "$GITHUB_WORKSPACE/artifacts/xraybridge.aar" .
 
       - name: Upload Xray Android AAR
@@ -68,6 +69,7 @@ jobs:
           path: artifacts/xraybridge.aar
           if-no-files-found: error
           retention-days: 7
+
   assemble-debug:
     runs-on: ubuntu-latest
     timeout-minutes: 40
