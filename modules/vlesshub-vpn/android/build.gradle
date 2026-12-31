@@ -8,5 +8,7 @@ android {
   namespace "com.art412.myvpn"
   defaultConfig {
     minSdkVersion 26
+    versionCode 1
+    versionName "1.0.0"
   }
 }
