@@ -141,3 +141,32 @@ export function parseVlessUri(input: string): VlessParseResult {
 
   return { ok: true, profile };
 }
+
+
+/**
+ * Runtime guard for decrypted profile data. Stored JSON is untrusted input:
+ * successful decryption alone does not make its shape safe to render.
+ */
+export function isVlessProfile(value: unknown): value is VlessProfile {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+
+  const profile = value as Record<string, unknown>;
+  if (typeof profile.name !== 'string' || !profile.name.trim() || profile.name.length > 64) return false;
+  if (typeof profile.uuid !== 'string' || !UUID_PATTERN.test(profile.uuid)) return false;
+  if (typeof profile.address !== 'string' || !profile.address.trim() || profile.address.length > 253) return false;
+  if (typeof profile.port !== 'number' || !Number.isInteger(profile.port) || profile.port < 1 || profile.port > 65535) return false;
+  if (typeof profile.security !== 'string' || !SUPPORTED_SECURITY.has(profile.security)) return false;
+  if (typeof profile.network !== 'string' || !SUPPORTED_NETWORKS.has(profile.network)) return false;
+
+  const optionalStringFields = [
+    'serverName', 'fingerprint', 'flow', 'alpn', 'host', 'path',
+    'serviceName', 'publicKey', 'shortId',
+  ] as const;
+
+  return optionalStringFields.every((field) => {
+    const fieldValue = profile[field];
+    return fieldValue === undefined || (
+      typeof fieldValue === 'string' && fieldValue.length <= 4096
+    );
+  });
+}
