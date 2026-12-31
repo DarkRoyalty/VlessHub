@@ -20,7 +20,7 @@ class VlessHubVpnModule : Module() {
     RegisterActivityContracts {
       permissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-      ) { _, result: ActivityResult ->
+      ) { result: ActivityResult ->
         val promise = permissionPromise
         permissionPromise = null
         promise?.resolve(
