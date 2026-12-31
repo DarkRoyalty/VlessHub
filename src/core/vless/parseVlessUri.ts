@@ -28,11 +28,13 @@ const UUID_PATTERN =
 const SUPPORTED_SECURITY = new Set(['none', 'tls', 'reality']);
 const SUPPORTED_NETWORKS = new Set([
   'tcp',
+  'raw',
   'ws',
   'grpc',
   'http',
   'httpupgrade',
   'xhttp',
+  'splithttp',
   'kcp',
   'quic',
 ]);
