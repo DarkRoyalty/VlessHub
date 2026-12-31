@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   SafeAreaView,
@@ -11,13 +11,35 @@ import {
   View,
 } from 'react-native';
 import { parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
+import { vpnRuntime } from './modules/vlesshub-vpn/src';
 
 const App = () => {
   const [link, setLink] = useState('');
   const [profile, setProfile] = useState<VlessProfile | null>(null);
   const [error, setError] = useState('');
+  const [storageReady, setStorageReady] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const handleImport = () => {
+  useEffect(() => {
+    let active = true;
+    vpnRuntime.loadProfiles()
+      .then((stored) => {
+        if (!active || !stored) return;
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setProfile(parsed[0] as VlessProfile);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Не удалось открыть защищённое хранилище профилей.');
+      })
+      .finally(() => {
+        if (active) setStorageReady(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handleImport = async () => {
     const result = parseVlessUri(link);
     if (!result.ok) {
       setError(result.error);
@@ -25,9 +47,30 @@ const App = () => {
       return;
     }
 
-    setProfile(result.profile);
-    setError('');
-    setLink('');
+    setSaving(true);
+    try {
+      await vpnRuntime.saveProfiles(JSON.stringify([result.profile]));
+      setProfile(result.profile);
+      setError('');
+      setLink('');
+    } catch {
+      setError('Не удалось безопасно сохранить профиль. Проверьте доступность хранилища.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteProfile = async () => {
+    setSaving(true);
+    try {
+      await vpnRuntime.clearProfiles();
+      setProfile(null);
+      setError('');
+    } catch {
+      setError('Не удалось удалить сохранённый профиль.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -65,7 +108,7 @@ const App = () => {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Мои конфигурации</Text>
-          <Text style={styles.sectionCount}>{profile ? '1 профиль' : '0 профилей'}</Text>
+          <Text style={styles.sectionCount}>{storageReady ? (profile ? '1 профиль' : '0 профилей') : 'Загрузка…'}</Text>
         </View>
 
         {profile ? (
@@ -76,7 +119,9 @@ const App = () => {
               <Text style={styles.profileAddress} numberOfLines={1}>{profile.address}:{profile.port}</Text>
               <Text style={styles.profileMeta}>{profile.security.toUpperCase()} · {profile.network.toUpperCase()}</Text>
             </View>
-            <View style={styles.profileBadge}><Text style={styles.profileBadgeText}>ДОБАВЛЕН</Text></View>
+            <TouchableOpacity style={styles.profileBadge} onPress={handleDeleteProfile} disabled={saving}>
+              <Text style={styles.profileBadgeText}>УДАЛИТЬ</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.emptyCard}>
@@ -103,12 +148,12 @@ const App = () => {
           <TouchableOpacity
             style={[styles.importButton, !link.trim() && styles.importButtonDisabled]}
             onPress={handleImport}
-            disabled={!link.trim()}
+            disabled={!link.trim() || !storageReady || saving}
             activeOpacity={0.85}
           >
-            <Text style={styles.importButtonText}>Проверить и добавить</Text>
+            <Text style={styles.importButtonText}>{saving ? 'Сохранение…' : !storageReady ? 'Подготовка хранилища…' : 'Проверить и добавить'}</Text>
           </TouchableOpacity>
-          <Text style={styles.privacyNote}>Профиль пока хранится только до закрытия приложения. Не публикуйте VLESS-ссылки: они могут содержать секретный UUID.</Text>
+          <Text style={styles.privacyNote}>Профиль сохраняется локально в зашифрованном виде с ключом Android Keystore. UUID и полная ссылка не выводятся на экран. Не публикуйте VLESS-ссылки.</Text>
         </View>
 
         <View style={styles.footer}>
