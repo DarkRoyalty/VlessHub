@@ -20,11 +20,12 @@ class VlessHubVpnModule : Module() {
     RegisterActivityContracts {
       permissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-      ) { _: ActivityResult ->
+      ) { _, result: ActivityResult ->
         val promise = permissionPromise
         permissionPromise = null
         promise?.resolve(
-          appContext.reactContext?.let { VpnService.prepare(it) == null } == true
+          result.resultCode == Activity.RESULT_OK &&
+            appContext.reactContext?.let { VpnService.prepare(it) == null } == true
         )
       }
     }
