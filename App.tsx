@@ -24,17 +24,18 @@ const App = () => {
     let active = true;
     vpnRuntime.loadProfiles()
       .then((stored) => {
-        if (!active || !stored) return;
-        const parsed: unknown = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProfile(parsed[0] as VlessProfile);
+        if (!active) return;
+        if (stored) {
+          const parsed: unknown = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setProfile(parsed[0] as VlessProfile);
+          }
         }
+        setStorageReady(true);
       })
       .catch(() => {
-        if (active) setError('Не удалось открыть защищённое хранилище профилей.');
-      })
-      .finally(() => {
-        if (active) setStorageReady(true);
+        // Keep importing disabled rather than overwrite data that could not be decrypted.
+        if (active) setError('Не удалось открыть защищённое хранилище профилей. Сохранение отключено, чтобы не перезаписать данные.');
       });
     return () => { active = false; };
   }, []);
