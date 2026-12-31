@@ -117,23 +117,7 @@ jobs:
           path: android/app/libs
 
       - name: Verify Xray AAR and 16 KB ELF alignment
-        run: |
-          set -euo pipefail
-          test -s android/app/libs/xraybridge.aar
-          unzip -l android/app/libs/xraybridge.aar | grep -q 'com/vlesshub/xray/xraybridge/Xraybridge.class'
-          mkdir -p /tmp/xray-aar-check
-          unzip -oq android/app/libs/xraybridge.aar 'jni/arm64-v8a/*.so' 'jni/x86_64/*.so' -d /tmp/xray-aar-check
-          readelf_bin="$(command -v readelf)"
-          test -n "$readelf_bin"
-          for so in /tmp/xray-aar-check/jni/*/*.so; do
-            while read -r alignment; do
-              value=$((alignment))
-              if [ "$value" -lt 16384 ]; then
-                echo "16 KB ELF alignment check failed: $so ($alignment)"
-                exit 1
-              fi
-            done < <("$readelf_bin" -lW "$so" | awk '$1 == "LOAD" {print $NF}')
-          done
+        run: python3 scripts/verify_xray_aar.py android/app/libs/xraybridge.aar
 
       - name: Build debug APK
         working-directory: android
