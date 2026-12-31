@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
+import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
 import { vpnRuntime } from './modules/vlesshub-vpn/src';
 
 const App = () => {
@@ -27,8 +27,11 @@ const App = () => {
         if (!active) return;
         if (stored) {
           const parsed: unknown = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setProfile(parsed[0] as VlessProfile);
+          if (!Array.isArray(parsed) || parsed.length > 100 || !parsed.every(isVlessProfile)) {
+            throw new Error('Stored profile data has an invalid shape');
+          }
+          if (parsed.length > 0) {
+            setProfile(parsed[0]);
           }
         }
         setStorageReady(true);
