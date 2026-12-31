@@ -21,8 +21,11 @@ private const val VPN_PERMISSION_REQUEST_CODE = 7412
 private const val PROFILE_PREFS = "vlesshub_secure_profiles"
 private const val PROFILE_KEY = "encrypted_profiles"
 private const val PROFILE_KEY_ALIAS = "vlesshub_profiles_aes_key"
-private const val MAX_PROFILE_JSON_LENGTH = 1_048_576
+private const val MAX_PROFILE_JSON_BYTES = 1_048_576
 private const val MAX_PROFILE_COUNT = 100
+private const val GCM_IV_BYTES = 12
+private const val GCM_TAG_BYTES = 16
+private const val MAX_STORED_PAYLOAD_CHARS = 16 + 1 + (((MAX_PROFILE_JSON_BYTES + GCM_TAG_BYTES + 2) / 3) * 4)
 
 private object SecureProfileStorage {
   private fun key(): SecretKey {
@@ -45,7 +48,7 @@ private object SecureProfileStorage {
   }
 
   private fun validate(json: String) {
-    require(json.length <= MAX_PROFILE_JSON_LENGTH) { "Profile data is too large" }
+    require(json.toByteArray(StandardCharsets.UTF_8).size <= MAX_PROFILE_JSON_BYTES) { "Profile data is too large" }
     val profiles = JSONArray(json)
     require(profiles.length() <= MAX_PROFILE_COUNT) { "Too many profiles" }
   }
@@ -68,11 +71,14 @@ private object SecureProfileStorage {
   fun load(context: Context): String? {
     val stored = context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
       .getString(PROFILE_KEY, null) ?: return null
+    require(stored.length <= MAX_STORED_PAYLOAD_CHARS) { "Stored profile data is too large" }
     val parts = stored.split(":", limit = 2)
     require(parts.size == 2) { "Stored profile data is invalid" }
 
     val iv = Base64.decode(parts[0], Base64.NO_WRAP)
     val encrypted = Base64.decode(parts[1], Base64.NO_WRAP)
+    require(iv.size == GCM_IV_BYTES) { "Stored profile data is invalid" }
+    require(encrypted.size in GCM_TAG_BYTES..(MAX_PROFILE_JSON_BYTES + GCM_TAG_BYTES)) { "Stored profile data is invalid" }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
     val json = String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
