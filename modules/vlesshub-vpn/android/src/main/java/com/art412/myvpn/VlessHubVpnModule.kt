@@ -1,30 +1,25 @@
 package com.art412.myvpn
 
 import android.app.Activity
-import android.content.Intent
 import android.net.VpnService
-import androidx.activity.result.ActivityResult
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+private const val VPN_PERMISSION_REQUEST_CODE = 7412
+
 class VlessHubVpnModule : Module() {
-  private var permissionLauncher: ActivityResultLauncher<Intent>? = null
   private var permissionPromise: Promise? = null
 
   override fun definition() = ModuleDefinition {
     Name("VlessHubVpn")
 
-    RegisterActivityContracts {
-      permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-      ) { result: ActivityResult ->
+    OnActivityResult { _, payload ->
+      if (payload.requestCode == VPN_PERMISSION_REQUEST_CODE) {
         val promise = permissionPromise
         permissionPromise = null
         promise?.resolve(
-          result.resultCode == Activity.RESULT_OK &&
+          payload.resultCode == Activity.RESULT_OK &&
             appContext.reactContext?.let { VpnService.prepare(it) == null } == true
         )
       }
@@ -54,14 +49,20 @@ class VlessHubVpnModule : Module() {
         return@AsyncFunction
       }
 
-      val launcher = permissionLauncher
-      if (launcher == null) {
-        promise.reject("VPN_PERMISSION_UNAVAILABLE", "VPN permission launcher is not ready", null)
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.reject("VPN_ACTIVITY_UNAVAILABLE", "An Android activity is not available", null)
         return@AsyncFunction
       }
 
       permissionPromise = promise
-      launcher.launch(intent)
+      try {
+        @Suppress("DEPRECATION")
+        activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
+      } catch (error: Exception) {
+        permissionPromise = null
+        promise.reject("VPN_PERMISSION_LAUNCH_FAILED", error.message ?: "Could not open VPN permission dialog", error)
+      }
     }
 
     AsyncFunction("start") { promise: Promise ->
