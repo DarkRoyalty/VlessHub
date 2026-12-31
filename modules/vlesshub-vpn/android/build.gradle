@@ -4,6 +4,10 @@ apply plugin: 'expo-module-gradle-plugin'
 group = 'com.art412.myvpn'
 version = '1.0.0'
 
+dependencies {
+  implementation 'androidx.activity:activity-ktx:1.10.1'
+}
+
 android {
   namespace "com.art412.myvpn"
   defaultConfig {
