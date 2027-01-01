@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
-import { vpnRuntime, type NetworkDiagnostics } from './modules/vlesshub-vpn/src';
+import { vpnRuntime, type NetworkDiagnostics, type UiPreferences } from './modules/vlesshub-vpn/src';
 
 type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'>;
 
@@ -50,6 +50,21 @@ const App = () => {
     setDiagnostics(vpnRuntime.getNetworkDiagnostics());
   }, []);
 
+  const updateUiPreference = async (key: keyof UiPreferences, value: boolean) => {
+    const next: UiPreferences = {
+      compactCards: key === 'compactCards' ? value : compactCards,
+      hideAddresses: key === 'hideAddresses' ? value : hideAddresses,
+    };
+    setCompactCards(next.compactCards);
+    setHideAddresses(next.hideAddresses);
+    try {
+      await vpnRuntime.saveUiPreferences(JSON.stringify(next));
+      setError('');
+    } catch {
+      setError('Не удалось сохранить настройки интерфейса. Изменения действуют до закрытия приложения.');
+    }
+  };
+
   useEffect(() => {
     let active = true;
     vpnRuntime.loadProfiles()
@@ -67,6 +82,15 @@ const App = () => {
       .catch(() => {
         if (active) setError('Не удалось открыть защищённое хранилище. Сохранение отключено, чтобы не перезаписать данные.');
       });
+    try {
+      const preferences = vpnRuntime.loadUiPreferences();
+      if (active) {
+        setCompactCards(preferences.compactCards);
+        setHideAddresses(preferences.hideAddresses);
+      }
+    } catch {
+      // Keep safe defaults if preferences cannot be read.
+    }
     refreshDiagnostics();
     return () => { active = false; };
   }, [refreshDiagnostics]);
@@ -167,7 +191,7 @@ const App = () => {
                   <Text style={styles.settingTitle}>Компактные карточки</Text>
                   <Text style={styles.settingDescription}>Уменьшить отступы в списке профилей.</Text>
                 </View>
-                <Switch value={compactCards} onValueChange={setCompactCards} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
+                <Switch value={compactCards} onValueChange={(value) => { void updateUiPreference('compactCards', value); }} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
               </View>
               <View style={styles.settingDivider} />
               <View style={styles.settingRow}>
@@ -175,7 +199,7 @@ const App = () => {
                   <Text style={styles.settingTitle}>Скрывать адреса</Text>
                   <Text style={styles.settingDescription}>Не показывать адреса серверов на главном экране.</Text>
                 </View>
-                <Switch value={hideAddresses} onValueChange={setHideAddresses} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
+                <Switch value={hideAddresses} onValueChange={(value) => { void updateUiPreference('hideAddresses', value); }} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
               </View>
             </View>
             <TouchableOpacity style={styles.secondaryButton} onPress={() => setScreen('diagnostics')}>
