@@ -99,6 +99,8 @@ private object SecureProfileStorage {
 
 class VlessHubVpnModule : Module() {
   private var permissionPromise: Promise? = null
+  @Volatile
+  private var networkObserver: AndroidNetworkObserver? = null
 
   override fun definition() = ModuleDefinition {
     Name("VlessHubVpn")
