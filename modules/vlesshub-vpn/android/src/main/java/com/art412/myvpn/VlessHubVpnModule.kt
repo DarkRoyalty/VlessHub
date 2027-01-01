@@ -2,7 +2,8 @@ package com.art412.myvpn
 
 import android.app.Activity
 import android.content.Context
-import android.net.VpnService\nimport com.art412.myvpn.network.AndroidNetworkObserver
+import android.net.VpnService
+import com.art412.myvpn.network.AndroidNetworkObserver
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -100,7 +101,32 @@ class VlessHubVpnModule : Module() {
   private var permissionPromise: Promise? = null
 
   override fun definition() = ModuleDefinition {
-    Name("VlessHubVpn")\n\n    Events("onNetworkObservation")\n\n    OnCreate {\n      val context = appContext.reactContext\n      if (context != null) {\n        networkObserver = AndroidNetworkObserver(context) { observation ->\n          sendEvent("onNetworkObservation", observation.asMap())\n        }.also { observer ->\n          try {\n            observer.start()\n          } catch (_: SecurityException) {\n            observer.close()\n            networkObserver = null\n          }\n        }\n      }\n    }\n\n    OnDestroy {\n      networkObserver?.close()\n      networkObserver = null\n      permissionPromise?.reject("VPN_MODULE_DESTROYED", "VPN module was destroyed", null)\n      permissionPromise = null\n    }
+    Name("VlessHubVpn")
+
+    Events("onNetworkObservation")
+
+    OnCreate {
+      val context = appContext.reactContext
+      if (context != null) {
+        networkObserver = AndroidNetworkObserver(context) { observation ->
+          sendEvent("onNetworkObservation", observation.asMap())
+        }.also { observer ->
+          try {
+            observer.start()
+          } catch (_: SecurityException) {
+            observer.close()
+            networkObserver = null
+          }
+        }
+      }
+    }
+
+    OnDestroy {
+      networkObserver?.close()
+      networkObserver = null
+      permissionPromise?.reject("VPN_MODULE_DESTROYED", "VPN module was destroyed", null)
+      permissionPromise = null
+    }
 
     OnActivityResult { _, payload ->
       if (payload.requestCode == VPN_PERMISSION_REQUEST_CODE) {
@@ -199,7 +225,15 @@ class VlessHubVpnModule : Module() {
       false
     }
 
-    Function("getNetworkObservation") {\n      networkObserver?.snapshot()?.asMap() ?: mapOf(\n        "accessNetworkKind" to "unknown",\n        "validated" to false,\n        "metered" to true\n      )\n    }\n\n    Function("getStatus") {
+    Function("getNetworkObservation") {
+      networkObserver?.snapshot()?.asMap() ?: mapOf(
+        "accessNetworkKind" to "unknown",
+        "validated" to false,
+        "metered" to true
+      )
+    }
+
+    Function("getStatus") {
       mapOf(
         "state" to "engine_not_ready",
         "connected" to false,
