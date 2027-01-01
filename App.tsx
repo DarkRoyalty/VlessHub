@@ -1,21 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
-import { vpnRuntime } from './modules/vlesshub-vpn/src';
+import { vpnRuntime, type NetworkDiagnostics } from './modules/vlesshub-vpn/src';
 
 type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'>;
 
-const toProfileSummary = (value: VlessProfile): VlessProfileSummary => ({
+const toSummary = (value: VlessProfile): VlessProfileSummary => ({
   name: value.name,
   address: value.address,
   port: value.port,
@@ -23,13 +24,31 @@ const toProfileSummary = (value: VlessProfile): VlessProfileSummary => ({
   network: value.network,
 });
 
+const emptyDiagnostics: NetworkDiagnostics = {
+  accessNetworkKind: 'unknown',
+  validated: false,
+  metered: true,
+  observedDurationMs: 0,
+  networkChangesLast15Min: 0,
+  millisecondsSinceLastChange: null,
+  latencyMs: null,
+  packetLossPercent: null,
+};
+
 const App = () => {
   const [link, setLink] = useState('');
-  // UI state contains display-safe fields only; UUID and transport secrets stay out of React state.
-  const [profile, setProfile] = useState<VlessProfileSummary | null>(null);
+  const [profiles, setProfiles] = useState<VlessProfileSummary[]>([]);
   const [error, setError] = useState('');
   const [storageReady, setStorageReady] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [screen, setScreen] = useState<'home' | 'settings' | 'diagnostics'>('home');
+  const [compactCards, setCompactCards] = useState(false);
+  const [hideAddresses, setHideAddresses] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<NetworkDiagnostics>(emptyDiagnostics);
+
+  const refreshDiagnostics = useCallback(() => {
+    setDiagnostics(vpnRuntime.getNetworkDiagnostics());
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -41,139 +60,235 @@ const App = () => {
           if (!Array.isArray(parsed) || parsed.length > 100 || !parsed.every(isVlessProfile)) {
             throw new Error('Stored profile data has an invalid shape');
           }
-          if (parsed.length > 0) {
-            setProfile(toProfileSummary(parsed[0]));
-          }
+          setProfiles(parsed.map(toSummary));
         }
         setStorageReady(true);
       })
       .catch(() => {
-        // Keep importing disabled rather than overwrite data that could not be decrypted.
-        if (active) setError('Не удалось открыть защищённое хранилище профилей. Сохранение отключено, чтобы не перезаписать данные.');
+        if (active) setError('Не удалось открыть защищённое хранилище. Сохранение отключено, чтобы не перезаписать данные.');
       });
+    refreshDiagnostics();
     return () => { active = false; };
-  }, []);
+  }, [refreshDiagnostics]);
 
   const handleImport = async () => {
     const result = parseVlessUri(link);
     if (!result.ok) {
       setError(result.error);
-      setProfile(null);
       return;
     }
-
     setSaving(true);
     try {
-      await vpnRuntime.saveProfiles(JSON.stringify([result.profile]));
-      setProfile(toProfileSummary(result.profile));
+      const stored = await vpnRuntime.loadProfiles();
+      const existing: unknown = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(existing) || existing.length > 100 || !existing.every(isVlessProfile)) {
+        throw new Error('Stored profiles are invalid');
+      }
+      const next = [...existing, result.profile] as VlessProfile[];
+      if (next.length > 100) {
+        setError('Достигнут лимит в 100 профилей.');
+        return;
+      }
+      await vpnRuntime.saveProfiles(JSON.stringify(next));
+      setProfiles(next.map(toSummary));
       setError('');
       setLink('');
     } catch {
-      setError('Не удалось безопасно сохранить профиль. Проверьте доступность хранилища.');
+      setError('Не удалось безопасно сохранить профиль. Проверьте защищённое хранилище.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteProfile = async () => {
+  const handleDeleteProfile = async (index: number) => {
     setSaving(true);
     try {
-      await vpnRuntime.clearProfiles();
-      setProfile(null);
+      const stored = await vpnRuntime.loadProfiles();
+      const existing: unknown = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(existing) || !existing.every(isVlessProfile)) {
+        throw new Error('Stored profiles are invalid');
+      }
+      const next = existing.filter((_, itemIndex) => itemIndex !== index) as VlessProfile[];
+      await vpnRuntime.saveProfiles(JSON.stringify(next));
+      setProfiles(next.map(toSummary));
       setError('');
     } catch {
-      setError('Не удалось удалить сохранённый профиль.');
+      setError('Не удалось удалить профиль из защищённого хранилища.');
     } finally {
       setSaving(false);
     }
   };
+
+  const formatDuration = (milliseconds: number) => {
+    const totalSeconds = Math.floor(milliseconds / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    return hours > 0 ? hours + ' ч ' + minutes + ' мин' : minutes + ' мин';
+  };
+
+  const networkLabel: Record<string, string> = {
+    wifi: 'Wi-Fi',
+    cellular: 'Мобильная сеть',
+    ethernet: 'Ethernet',
+    bluetooth: 'Bluetooth',
+    wifi_aware: 'Wi-Fi Aware',
+    vpn: 'Другая VPN-сеть',
+    other: 'Другая сеть',
+    none: 'Нет сети',
+    unknown: 'Неизвестно',
+  };
+
+  const renderHeader = () => (
+    <View style={styles.header}>
+      <View style={styles.brandMark}><Text style={styles.brandMarkText}>V</Text></View>
+      <View style={styles.brandBlock}>
+        <Text style={styles.brand}>VlessHub</Text>
+        <Text style={styles.tagline}>Управление профилями и приватностью</Text>
+      </View>
+      <TouchableOpacity style={styles.navButton} onPress={() => setScreen(screen === 'settings' ? 'home' : 'settings')}>
+        <Text style={styles.navButtonText}>{screen === 'settings' ? 'ГЛАВНАЯ' : 'НАСТРОЙКИ'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#080D1A" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <View style={styles.brandMark}>
-            <Text style={styles.brandMarkText}>V</Text>
-          </View>
-          <View>
-            <Text style={styles.brand}>VlessHub</Text>
-            <Text style={styles.tagline}>Ваше подключение под контролем</Text>
-          </View>
-        </View>
+        {renderHeader()}
 
-        <View style={styles.statusCard}>
-          <View style={styles.statusTopRow}>
-            <Text style={styles.sectionEyebrow}>СОСТОЯНИЕ VPN</Text>
-            <View style={styles.statusPill}>
-              <View style={styles.statusDot} />
-              <Text style={styles.statusPillText}>Не подключено</Text>
+        {screen === 'settings' ? (
+          <>
+            <Text style={styles.pageTitle}>Настройки</Text>
+            <Text style={styles.pageDescription}>Параметры интерфейса и защиты локальных данных.</Text>
+            <View style={styles.settingsCard}>
+              <View style={styles.settingRow}>
+                <View style={styles.settingTextBlock}>
+                  <Text style={styles.settingTitle}>Компактные карточки</Text>
+                  <Text style={styles.settingDescription}>Уменьшить отступы в списке профилей.</Text>
+                </View>
+                <Switch value={compactCards} onValueChange={setCompactCards} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
+              </View>
+              <View style={styles.settingDivider} />
+              <View style={styles.settingRow}>
+                <View style={styles.settingTextBlock}>
+                  <Text style={styles.settingTitle}>Скрывать адреса</Text>
+                  <Text style={styles.settingDescription}>Не показывать адреса серверов на главном экране.</Text>
+                </View>
+                <Switch value={hideAddresses} onValueChange={setHideAddresses} trackColor={{ false: '#34445F', true: '#4D75F5' }} />
+              </View>
             </View>
-          </View>
-          <Text style={styles.statusTitle}>Защищённое соединение</Text>
-          <Text style={styles.statusDescription}>
-            VPN-движок ещё не подключён. Мы не будем показывать фиктивный статус активного туннеля.
-          </Text>
-          <View style={styles.connectButtonDisabled}>
-            <ActivityIndicator size="small" color="#9AA8C2" />
-            <Text style={styles.connectButtonText}>Подготовка VPN-движка</Text>
-          </View>
-          <Text style={styles.helperText}>Подключение станет доступно после интеграции и проверки нативного движка.</Text>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Мои конфигурации</Text>
-          <Text style={styles.sectionCount}>{storageReady ? (profile ? '1 профиль' : '0 профилей') : 'Загрузка…'}</Text>
-        </View>
-
-        {profile ? (
-          <View style={styles.profileCard}>
-            <View style={styles.profileIcon}><Text style={styles.profileIconText}>V</Text></View>
-            <View style={styles.profileInfo}>
-              <Text style={styles.profileName} numberOfLines={1}>{profile.name}</Text>
-              <Text style={styles.profileAddress} numberOfLines={1}>{profile.address}:{profile.port}</Text>
-              <Text style={styles.profileMeta}>{profile.security.toUpperCase()} · {profile.network.toUpperCase()}</Text>
-            </View>
-            <TouchableOpacity style={styles.profileBadge} onPress={handleDeleteProfile} disabled={saving}>
-              <Text style={styles.profileBadgeText}>УДАЛИТЬ</Text>
+            <TouchableOpacity style={styles.secondaryButton} onPress={() => setScreen('diagnostics')}>
+              <Text style={styles.secondaryButtonText}>Открыть диагностику сети</Text>
             </TouchableOpacity>
-          </View>
+            <View style={styles.infoCard}>
+              <Text style={styles.infoTitle}>Защита профилей</Text>
+              <Text style={styles.infoBody}>Конфигурации хранятся локально в зашифрованном виде с использованием Android Keystore. Не отправляйте UUID и полные ссылки третьим лицам.</Text>
+            </View>
+            <View style={styles.infoCard}>
+              <Text style={styles.infoTitle}>Состояние движка</Text>
+              <Text style={styles.infoBody}>VPN-движок пока не подключён к сервису. Приложение не запускает туннель и не имитирует подключение.</Text>
+            </View>
+          </>
+        ) : screen === 'diagnostics' ? (
+          <>
+            <View style={styles.pageHeadingRow}>
+              <Text style={styles.pageTitle}>Диагностика</Text>
+              <TouchableOpacity onPress={refreshDiagnostics} style={styles.refreshButton}><Text style={styles.refreshText}>ОБНОВИТЬ</Text></TouchableOpacity>
+            </View>
+            <Text style={styles.pageDescription}>Пассивная информация об обычном сетевом подключении устройства.</Text>
+            <View style={styles.diagnosticCard}>
+              <Text style={styles.diagnosticLabel}>ТИП СЕТИ</Text>
+              <Text style={styles.diagnosticValue}>{networkLabel[diagnostics.accessNetworkKind] || 'Неизвестно'}</Text>
+              <View style={styles.diagnosticDivider} />
+              <Text style={styles.diagnosticLabel}>ДОСТУП К ИНТЕРНЕТУ</Text>
+              <Text style={styles.diagnosticValue}>{diagnostics.validated ? 'Система подтвердила доступ' : 'Не подтверждён'}</Text>
+              <View style={styles.diagnosticDivider} />
+              <Text style={styles.diagnosticLabel}>ТАРИФИКАЦИЯ</Text>
+              <Text style={styles.diagnosticValue}>{diagnostics.metered ? 'Сеть с учётом трафика' : 'Сеть без тарификации'}</Text>
+              <View style={styles.diagnosticDivider} />
+              <Text style={styles.diagnosticLabel}>ВРЕМЯ НАБЛЮДЕНИЯ</Text>
+              <Text style={styles.diagnosticValue}>{formatDuration(diagnostics.observedDurationMs)}</Text>
+              <View style={styles.diagnosticDivider} />
+              <Text style={styles.diagnosticLabel}>СМЕН СЕТИ ЗА 15 МИНУТ</Text>
+              <Text style={styles.diagnosticValue}>{diagnostics.networkChangesLast15Min}</Text>
+              <View style={styles.diagnosticDivider} />
+              <Text style={styles.diagnosticLabel}>ПОСЛЕ ПОСЛЕДНЕЙ СМЕНЫ</Text>
+              <Text style={styles.diagnosticValue}>{diagnostics.millisecondsSinceLastChange === null ? 'Нет данных' : formatDuration(diagnostics.millisecondsSinceLastChange)}</Text>
+            </View>
+            <View style={styles.infoCard}>
+              <Text style={styles.infoTitle}>Важно</Text>
+              <Text style={styles.infoBody}>Здесь нет проверки доступности VLESS/VMess-серверов. Задержка и потери пакетов не измеряются; обычное состояние сети нельзя считать Ping прокси.</Text>
+            </View>
+          </>
         ) : (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>Пока нет конфигураций</Text>
-            <Text style={styles.emptyDescription}>Добавьте собственный VLESS-профиль или выберите сервер VlessHub, когда каталог будет подключён.</Text>
-          </View>
-        )}
+          <>
+            <View style={styles.statusCard}>
+              <View style={styles.statusTopRow}>
+                <Text style={styles.sectionEyebrow}>СОСТОЯНИЕ VPN</Text>
+                <View style={styles.statusPill}><View style={styles.statusDot} /><Text style={styles.statusPillText}>Движок не готов</Text></View>
+              </View>
+              <Text style={styles.statusTitle}>VlessHub</Text>
+              <Text style={styles.statusDescription}>Профили можно импортировать и хранить локально. Подключение не включено, поэтому статус туннеля не будет выдаваться за активный.</Text>
+              <View style={styles.connectButtonDisabled}>
+                <ActivityIndicator size="small" color="#9AA8C2" />
+                <Text style={styles.connectButtonText}>VPN пока недоступен</Text>
+              </View>
+            </View>
 
-        <View style={styles.importCard}>
-          <Text style={styles.sectionTitle}>Добавить VLESS</Text>
-          <Text style={styles.importDescription}>Вставьте ссылку конфигурации. Данные проверяются локально на устройстве.</Text>
-          <TextInput
-            value={link}
-            onChangeText={(value) => { setLink(value); setError(''); }}
-            placeholder="vless://…"
-            placeholderTextColor="#68758E"
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-            textAlignVertical="top"
-          />
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-          <TouchableOpacity
-            style={[styles.importButton, !link.trim() && styles.importButtonDisabled]}
-            onPress={handleImport}
-            disabled={!link.trim() || !storageReady || saving}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.importButtonText}>{saving ? 'Сохранение…' : !storageReady ? 'Подготовка хранилища…' : 'Проверить и добавить'}</Text>
-          </TouchableOpacity>
-          <Text style={styles.privacyNote}>Профиль сохраняется локально в зашифрованном виде с ключом Android Keystore. UUID и полная ссылка не выводятся на экран. Не публикуйте VLESS-ссылки.</Text>
-        </View>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Мои профили</Text>
+              <Text style={styles.sectionCount}>{storageReady ? profiles.length + ' / 100' : 'Загрузка…'}</Text>
+            </View>
+
+            {profiles.length ? profiles.map((item, index) => (
+              <View key={String(index)} style={[styles.profileCard, compactCards && styles.profileCardCompact]}>
+                <View style={styles.profileIcon}><Text style={styles.profileIconText}>V</Text></View>
+                <View style={styles.profileInfo}>
+                  <Text style={styles.profileName} numberOfLines={1}>{item.name}</Text>
+                  <Text style={styles.profileAddress} numberOfLines={1}>{hideAddresses ? 'Адрес скрыт' : item.address + ':' + item.port}</Text>
+                  <Text style={styles.profileMeta}>{item.security.toUpperCase()} · {item.network.toUpperCase()}</Text>
+                </View>
+                <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProfile(index)} disabled={saving}>
+                  <Text style={styles.deleteButtonText}>УДАЛИТЬ</Text>
+                </TouchableOpacity>
+              </View>
+            )) : (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Пока нет конфигураций</Text>
+                <Text style={styles.emptyDescription}>Добавьте VLESS-ссылку. Данные будут проверены локально и сохранены в защищённом хранилище.</Text>
+              </View>
+            )}
+
+            <View style={styles.importCard}>
+              <Text style={styles.sectionTitle}>Добавить VLESS-профиль</Text>
+              <Text style={styles.importDescription}>Вставьте ссылку формата vless://. Сейчас доступен локальный разбор VLESS; другие форматы не будут ошибочно приниматься как поддерживаемые.</Text>
+              <TextInput
+                value={link}
+                onChangeText={(value) => { setLink(value); setError(''); }}
+                placeholder="vless://…"
+                placeholderTextColor="#68758E"
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.input}
+                textAlignVertical="top"
+              />
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+              <TouchableOpacity style={[styles.importButton, (!link.trim() || !storageReady) && styles.importButtonDisabled]} onPress={handleImport} disabled={!link.trim() || !storageReady || saving}>
+                <Text style={styles.importButtonText}>{saving ? 'Сохранение…' : !storageReady ? 'Подготовка хранилища…' : 'Проверить и добавить'}</Text>
+              </TouchableOpacity>
+              <Text style={styles.privacyNote}>UUID и полная ссылка не выводятся в карточках. Не публикуйте конфигурации: они могут содержать данные доступа.</Text>
+            </View>
+            <TouchableOpacity style={styles.secondaryButton} onPress={() => setScreen('diagnostics')}>
+              <Text style={styles.secondaryButtonText}>Диагностика сети</Text>
+            </TouchableOpacity>
+          </>
+        )}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>VlessHub · Android</Text>
-          <Text style={styles.footerSubtext}>Стабильность и безопасность — в приоритете</Text>
+          <Text style={styles.footerSubtext}>Локальное хранение · Прозрачная диагностика</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -186,42 +301,65 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 26 },
   brandMark: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#4D75F5', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   brandMarkText: { color: '#FFFFFF', fontSize: 25, fontWeight: '800' },
+  brandBlock: { flex: 1 },
   brand: { color: '#FFFFFF', fontSize: 23, fontWeight: '800', letterSpacing: 0.2 },
-  tagline: { color: '#8492AC', fontSize: 12, marginTop: 2 },
-  statusCard: { backgroundColor: '#111A2D', borderRadius: 24, borderWidth: 1, borderColor: '#263653', padding: 20, marginBottom: 28 },
-  statusTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
+  tagline: { color: '#8492AC', fontSize: 11, marginTop: 2 },
+  navButton: { backgroundColor: '#1C2D4B', paddingHorizontal: 11, paddingVertical: 9, borderRadius: 10 },
+  navButtonText: { color: '#AFC4FF', fontSize: 9, fontWeight: '800' },
+  pageTitle: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', marginBottom: 7 },
+  pageDescription: { color: '#94A2BA', fontSize: 12, lineHeight: 18, marginBottom: 18 },
+  pageHeadingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  refreshButton: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#1C2D4B', borderRadius: 9 },
+  refreshText: { color: '#AFC4FF', fontSize: 9, fontWeight: '800' },
+  statusCard: { backgroundColor: '#111A2D', borderRadius: 24, borderWidth: 1, borderColor: '#263653', padding: 20, marginBottom: 26 },
+  statusTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 },
   sectionEyebrow: { color: '#8190AB', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#222D42', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#332D27', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#E5A94D', marginRight: 7 },
-  statusPillText: { color: '#D5DDED', fontSize: 11, fontWeight: '600' },
-  statusTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '800', marginBottom: 8 },
-  statusDescription: { color: '#A0ADC4', fontSize: 13, lineHeight: 20, marginBottom: 20 },
-  connectButtonDisabled: { minHeight: 52, borderRadius: 16, backgroundColor: '#26334B', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  connectButtonText: { color: '#AEBBD0', fontSize: 14, fontWeight: '700' },
-  helperText: { color: '#75839B', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 12 },
+  statusPillText: { color: '#E8D9C3', fontSize: 10, fontWeight: '700' },
+  statusTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 8 },
+  statusDescription: { color: '#A0ADC4', fontSize: 13, lineHeight: 20, marginBottom: 18 },
+  connectButtonDisabled: { minHeight: 50, borderRadius: 15, backgroundColor: '#26334B', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  connectButtonText: { color: '#AEBBD0', fontSize: 13, fontWeight: '700' },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   sectionTitle: { color: '#F3F6FC', fontSize: 17, fontWeight: '800' },
   sectionCount: { color: '#8391A9', fontSize: 12 },
-  emptyCard: { borderWidth: 1, borderColor: '#25334B', borderStyle: 'dashed', borderRadius: 18, padding: 18, marginBottom: 24, backgroundColor: '#0D1525' },
+  emptyCard: { borderWidth: 1, borderColor: '#25334B', borderStyle: 'dashed', borderRadius: 18, padding: 18, marginBottom: 22, backgroundColor: '#0D1525' },
   emptyTitle: { color: '#E8EDF7', fontSize: 14, fontWeight: '700', marginBottom: 6 },
   emptyDescription: { color: '#8795AE', fontSize: 12, lineHeight: 18 },
-  profileCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#111A2D', borderWidth: 1, borderColor: '#2A3A58', borderRadius: 18, padding: 14, marginBottom: 24 },
+  profileCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#111A2D', borderWidth: 1, borderColor: '#2A3A58', borderRadius: 18, padding: 14, marginBottom: 10 },
+  profileCardCompact: { paddingVertical: 8 },
   profileIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#1C3264', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   profileIconText: { color: '#86A5FF', fontSize: 19, fontWeight: '800' },
   profileInfo: { flex: 1 },
   profileName: { color: '#F2F5FB', fontSize: 14, fontWeight: '700', marginBottom: 3 },
-  profileAddress: { color: '#A0ADC4', fontSize: 12 },
+  profileAddress: { color: '#A0ADC4', fontSize: 11 },
   profileMeta: { color: '#8198C7', fontSize: 10, marginTop: 4, fontWeight: '700' },
-  profileBadge: { backgroundColor: '#1C2D3B', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5, marginLeft: 8 },
-  profileBadgeText: { color: '#82C9AE', fontSize: 8, fontWeight: '800' },
-  importCard: { backgroundColor: '#111A2D', borderRadius: 20, borderWidth: 1, borderColor: '#263653', padding: 18 },
+  deleteButton: { backgroundColor: '#352532', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 7, marginLeft: 8 },
+  deleteButtonText: { color: '#F0A5B0', fontSize: 8, fontWeight: '800' },
+  importCard: { backgroundColor: '#111A2D', borderRadius: 20, borderWidth: 1, borderColor: '#263653', padding: 18, marginTop: 18 },
   importDescription: { color: '#94A2BA', fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 14 },
   input: { minHeight: 104, borderRadius: 13, borderWidth: 1, borderColor: '#34445F', backgroundColor: '#0A1221', color: '#F4F7FC', fontSize: 13, padding: 13, marginBottom: 12 },
   errorText: { color: '#FF8D9A', fontSize: 12, marginBottom: 10, lineHeight: 18 },
   importButton: { height: 48, borderRadius: 14, backgroundColor: '#4D75F5', alignItems: 'center', justifyContent: 'center' },
   importButtonDisabled: { backgroundColor: '#34425D', opacity: 0.65 },
-  importButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  importButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   privacyNote: { color: '#75839B', fontSize: 10, lineHeight: 15, marginTop: 12 },
+  settingsCard: { backgroundColor: '#111A2D', borderRadius: 18, borderWidth: 1, borderColor: '#263653', paddingHorizontal: 16, marginBottom: 18 },
+  settingRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  settingTextBlock: { flex: 1, paddingRight: 14 },
+  settingTitle: { color: '#F1F4FA', fontSize: 14, fontWeight: '700', marginBottom: 4 },
+  settingDescription: { color: '#8D9BB2', fontSize: 11, lineHeight: 16 },
+  settingDivider: { height: 1, backgroundColor: '#263653' },
+  secondaryButton: { minHeight: 48, borderRadius: 13, backgroundColor: '#1C2D4B', alignItems: 'center', justifyContent: 'center', marginTop: 14 },
+  secondaryButtonText: { color: '#B9CCFF', fontSize: 13, fontWeight: '800' },
+  infoCard: { backgroundColor: '#0D1525', borderWidth: 1, borderColor: '#25334B', borderRadius: 16, padding: 16, marginTop: 14 },
+  infoTitle: { color: '#E7EDF8', fontSize: 13, fontWeight: '800', marginBottom: 7 },
+  infoBody: { color: '#8998B1', fontSize: 11, lineHeight: 17 },
+  diagnosticCard: { backgroundColor: '#111A2D', borderRadius: 18, borderWidth: 1, borderColor: '#263653', padding: 17 },
+  diagnosticLabel: { color: '#8190AB', fontSize: 9, fontWeight: '800', letterSpacing: 1, marginBottom: 5 },
+  diagnosticValue: { color: '#F2F5FB', fontSize: 14, fontWeight: '700' },
+  diagnosticDivider: { height: 1, backgroundColor: '#263653', marginVertical: 13 },
   footer: { alignItems: 'center', marginTop: 28 },
   footerText: { color: '#65738B', fontSize: 11, fontWeight: '700' },
   footerSubtext: { color: '#4E5B72', fontSize: 10, marginTop: 4 },
