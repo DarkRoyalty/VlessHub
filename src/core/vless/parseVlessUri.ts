@@ -16,6 +16,7 @@ export interface VlessProfile {
   serviceName?: string;
   publicKey?: string;
   shortId?: string;
+  favorite?: boolean;
 }
 
 export type VlessParseResult =
@@ -162,6 +163,8 @@ export function isVlessProfile(value: unknown): value is VlessProfile {
     'serverName', 'fingerprint', 'flow', 'alpn', 'host', 'path',
     'serviceName', 'publicKey', 'shortId',
   ] as const;
+
+  if (profile.favorite !== undefined && typeof profile.favorite !== 'boolean') return false;
 
   return optionalStringFields.every((field) => {
     const fieldValue = profile[field];
