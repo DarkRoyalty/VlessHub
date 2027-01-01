@@ -14,7 +14,7 @@ import {
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
 import { vpnRuntime, type NetworkDiagnostics, type UiPreferences } from './modules/vlesshub-vpn/src';
 
-type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'>;
+type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'> & { favorite: boolean };
 
 const toSummary = (value: VlessProfile): VlessProfileSummary => ({
   name: value.name,
@@ -22,6 +22,7 @@ const toSummary = (value: VlessProfile): VlessProfileSummary => ({
   port: value.port,
   security: value.security,
   network: value.network,
+  favorite: value.favorite === true,
 });
 
 const emptyDiagnostics: NetworkDiagnostics = {
@@ -44,6 +45,8 @@ const App = () => {
   const [screen, setScreen] = useState<'home' | 'settings' | 'diagnostics'>('home');
   const [compactCards, setCompactCards] = useState(false);
   const [hideAddresses, setHideAddresses] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editedName, setEditedName] = useState('');
   const [diagnostics, setDiagnostics] = useState<NetworkDiagnostics>(emptyDiagnostics);
 
   const refreshDiagnostics = useCallback(() => {
@@ -138,6 +141,51 @@ const App = () => {
       setError('');
     } catch {
       setError('Не удалось удалить профиль из защищённого хранилища.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleFavorite = async (index: number) => {
+    setSaving(true);
+    try {
+      const stored = await vpnRuntime.loadProfiles();
+      const existing: unknown = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(existing) || !existing.every(isVlessProfile)) throw new Error('Stored profiles are invalid');
+      const next = existing.map((profile, itemIndex) =>
+        itemIndex === index ? { ...profile, favorite: profile.favorite !== true } : profile
+      ) as VlessProfile[];
+      await vpnRuntime.saveProfiles(JSON.stringify(next));
+      setProfiles(next.map(toSummary));
+      setError('');
+    } catch {
+      setError('Не удалось обновить избранное.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRenameProfile = async (index: number) => {
+    const name = editedName.trim();
+    if (!name || name.length > 64) {
+      setError('Название должно содержать от 1 до 64 символов.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const stored = await vpnRuntime.loadProfiles();
+      const existing: unknown = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(existing) || !existing.every(isVlessProfile)) throw new Error('Stored profiles are invalid');
+      const next = existing.map((profile, itemIndex) =>
+        itemIndex === index ? { ...profile, name } : profile
+      ) as VlessProfile[];
+      await vpnRuntime.saveProfiles(JSON.stringify(next));
+      setProfiles(next.map(toSummary));
+      setEditingIndex(null);
+      setEditedName('');
+      setError('');
+    } catch {
+      setError('Не удалось переименовать профиль.');
     } finally {
       setSaving(false);
     }
@@ -269,13 +317,27 @@ const App = () => {
               <View key={String(index)} style={[styles.profileCard, compactCards && styles.profileCardCompact]}>
                 <View style={styles.profileIcon}><Text style={styles.profileIconText}>V</Text></View>
                 <View style={styles.profileInfo}>
-                  <Text style={styles.profileName} numberOfLines={1}>{item.name}</Text>
+                  {editingIndex === index ? (
+                    <View style={styles.renameRow}>
+                      <TextInput value={editedName} onChangeText={setEditedName} maxLength={64} autoFocus style={styles.renameInput} placeholder="Название профиля" placeholderTextColor="#68758E" />
+                      <TouchableOpacity onPress={() => handleRenameProfile(index)} disabled={saving} style={styles.smallAction}><Text style={styles.smallActionText}>СОХР.</Text></TouchableOpacity>
+                      <TouchableOpacity onPress={() => { setEditingIndex(null); setEditedName(''); }} style={styles.smallAction}><Text style={styles.smallActionText}>✕</Text></TouchableOpacity>
+                    </View>
+                  ) : <Text style={styles.profileName} numberOfLines={1}>{item.name}</Text>}
                   <Text style={styles.profileAddress} numberOfLines={1}>{hideAddresses ? 'Адрес скрыт' : item.address + ':' + item.port}</Text>
                   <Text style={styles.profileMeta}>{item.security.toUpperCase()} · {item.network.toUpperCase()}</Text>
                 </View>
-                <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProfile(index)} disabled={saving}>
-                  <Text style={styles.deleteButtonText}>УДАЛИТЬ</Text>
-                </TouchableOpacity>
+                <View style={styles.profileActions}>
+                  <TouchableOpacity style={styles.iconAction} onPress={() => handleToggleFavorite(index)} disabled={saving}>
+                    <Text style={styles.favoriteText}>{item.favorite ? '★' : '☆'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.iconAction} onPress={() => { setEditingIndex(index); setEditedName(item.name); }} disabled={saving || editingIndex !== null}>
+                    <Text style={styles.smallActionText}>✎</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProfile(index)} disabled={saving}>
+                    <Text style={styles.deleteButtonText}>УДАЛИТЬ</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )) : (
               <View style={styles.emptyCard}>
@@ -356,6 +418,13 @@ const styles = StyleSheet.create({
   profileIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#1C3264', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   profileIconText: { color: '#86A5FF', fontSize: 19, fontWeight: '800' },
   profileInfo: { flex: 1 },
+  profileActions: { alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  iconAction: { minWidth: 30, minHeight: 28, alignItems: 'center', justifyContent: 'center' },
+  favoriteText: { color: '#F5C96A', fontSize: 20, fontWeight: '800' },
+  renameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  renameInput: { flex: 1, minWidth: 70, color: '#F2F5FB', fontSize: 12, borderBottomWidth: 1, borderBottomColor: '#4D75F5', paddingVertical: 3 },
+  smallAction: { paddingHorizontal: 5, paddingVertical: 5 },
+  smallActionText: { color: '#AFC4FF', fontSize: 9, fontWeight: '800' },
   profileName: { color: '#F2F5FB', fontSize: 14, fontWeight: '700', marginBottom: 3 },
   profileAddress: { color: '#A0ADC4', fontSize: 11 },
   profileMeta: { color: '#8198C7', fontSize: 10, marginTop: 4, fontWeight: '700' },
