@@ -13,6 +13,8 @@ export type NetworkObservation = {
   metered: boolean;
 };
 
+export type UiPreferences = { compactCards: boolean; hideAddresses: boolean };
+
 export type NetworkDiagnostics = NetworkObservation & {
   observedDurationMs: number;
   networkChangesLast15Min: number;
@@ -27,6 +29,8 @@ type VlessHubVpnNative = {
   saveProfiles(json: string): Promise<void>;
   loadProfiles(): Promise<string | null>;
   clearProfiles(): Promise<void>;
+  loadUiPreferences(): UiPreferences;
+  saveUiPreferences(json: string): Promise<void>;
   start(): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
@@ -52,6 +56,8 @@ export const vpnRuntime = {
   saveProfiles: (json: string) => nativeModule ? nativeModule.saveProfiles(json) : unavailable(),
   loadProfiles: () => nativeModule ? nativeModule.loadProfiles() : unavailable(),
   clearProfiles: () => nativeModule ? nativeModule.clearProfiles() : unavailable(),
+  loadUiPreferences: (): UiPreferences => nativeModule?.loadUiPreferences() ?? { compactCards: false, hideAddresses: false },
+  saveUiPreferences: (json: string) => nativeModule ? nativeModule.saveUiPreferences(json) : unavailable(),
   start: () =>
     nativeModule
       ? nativeModule.start()
