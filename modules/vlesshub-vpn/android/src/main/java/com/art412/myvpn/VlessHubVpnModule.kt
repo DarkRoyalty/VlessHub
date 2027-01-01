@@ -233,6 +233,19 @@ class VlessHubVpnModule : Module() {
       )
     }
 
+    Function("getNetworkDiagnostics") {
+      networkObserver?.diagnosticsSnapshot()?.asMap() ?: mapOf(
+        "accessNetworkKind" to "unknown",
+        "validated" to false,
+        "metered" to true,
+        "observedDurationMs" to 0L,
+        "networkChangesLast15Min" to 0,
+        "millisecondsSinceLastChange" to null,
+        "latencyMs" to null,
+        "packetLossPercent" to null
+      )
+    }
+
     Function("getStatus") {
       mapOf(
         "state" to "engine_not_ready",
