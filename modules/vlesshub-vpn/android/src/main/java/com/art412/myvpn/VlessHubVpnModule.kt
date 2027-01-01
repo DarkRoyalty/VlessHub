@@ -213,6 +213,41 @@ class VlessHubVpnModule : Module() {
       }
     }
 
+    Function("loadUiPreferences") {
+      val context = appContext.reactContext
+        ?: throw IllegalStateException("Android context is unavailable")
+      val prefs = context.getSharedPreferences("vlesshub_ui_preferences", Context.MODE_PRIVATE)
+      mapOf(
+        "compactCards" to prefs.getBoolean("compact_cards", false),
+        "hideAddresses" to prefs.getBoolean("hide_addresses", false)
+      )
+    }
+
+    AsyncFunction("saveUiPreferences") { json: String, promise: Promise ->
+      try {
+        require(json.toByteArray(StandardCharsets.UTF_8).size <= 1024) { "Preferences payload is too large" }
+        val value = org.json.JSONObject(json)
+        require(value.length() == 2 && value.has("compactCards") && value.has("hideAddresses")) {
+          "Preferences payload has an invalid shape"
+        }
+        require(value.get("compactCards") is Boolean && value.get("hideAddresses") is Boolean) {
+          "Preferences must be boolean values"
+        }
+        val context = appContext.reactContext
+          ?: throw IllegalStateException("Android context is unavailable")
+        check(
+          context.getSharedPreferences("vlesshub_ui_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("compact_cards", value.getBoolean("compactCards"))
+            .putBoolean("hide_addresses", value.getBoolean("hideAddresses"))
+            .commit()
+        ) { "Could not persist UI preferences" }
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("UI_PREFERENCES_SAVE_FAILED", "Could not save UI preferences", error)
+      }
+    }
+
     AsyncFunction("start") { promise: Promise ->
       // Fail closed until a real VLESS engine is bundled and wired to the TUN descriptor.
       promise.reject(
