@@ -30,7 +30,8 @@ type VlessHubVpnNative = {
   start(): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
-  getNetworkObservation(): NetworkObservation;\n  getNetworkDiagnostics(): NetworkDiagnostics;
+  getNetworkObservation(): NetworkObservation;
+  getNetworkDiagnostics(): NetworkDiagnostics;
 };
 
 const nativeModule =
