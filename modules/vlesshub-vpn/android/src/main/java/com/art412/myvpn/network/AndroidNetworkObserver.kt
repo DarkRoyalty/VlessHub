@@ -64,6 +64,10 @@ class AndroidNetworkObserver(
   @Volatile
   private var registered = false
 
+  // Track network identity so same-type network switches are counted.
+  @Volatile
+  private var currentNetwork: Network? = null
+
   private val startedAtMs = SystemClock.elapsedRealtime()
   private var lastChangedAtMs: Long? = null
   private val changeTimesMs = ArrayDeque<Long>()
@@ -71,19 +75,19 @@ class AndroidNetworkObserver(
 
   private val callback = object : ConnectivityManager.NetworkCallback() {
     override fun onAvailable(network: Network) {
-      publish(readObservation(network))
+      publish(readObservation(network), network)
     }
 
     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-      publish(toObservation(capabilities))
+      publish(toObservation(capabilities), network)
     }
 
     override fun onLost(network: Network) {
-      publish(readObservation(connectivityManager.activeNetwork))
+      publish(readObservation(connectivityManager.activeNetwork), connectivityManager.activeNetwork)
     }
 
     override fun onUnavailable() {
-      publish(NetworkObservation("none", false, true))
+      publish(NetworkObservation("none", false, true), null)
     }
   }
 
@@ -144,9 +148,12 @@ class AndroidNetworkObserver(
     )
   }
 
-  private fun publish(observation: NetworkObservation) {
-    if (observation != current) {
+  @Synchronized
+  private fun publish(observation: NetworkObservation, network: Network?) {
+    val networkChanged = network != currentNetwork
+    if (observation != current || networkChanged) {
       current = observation
+      currentNetwork = network
       val now = SystemClock.elapsedRealtime()
       synchronized(diagnosticsLock) {
         lastChangedAtMs = now
