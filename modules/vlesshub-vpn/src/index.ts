@@ -2,9 +2,11 @@ import { Platform } from 'react-native';
 import { requireNativeModule } from 'expo-modules-core';
 
 export type VpnRuntimeStatus = {
-  state: 'engine_not_ready' | 'idle' | 'starting' | 'connected' | 'stopping' | 'error';
+  state: 'engine_not_ready' | 'idle' | 'starting' | 'verifying' | 'connected' | 'stopping' | 'error';
   connected: boolean;
   tunnelEstablished: boolean;
+  ipBefore?: string | null;
+  ipAfter?: string | null;
   error?: string | null;
 };
 
