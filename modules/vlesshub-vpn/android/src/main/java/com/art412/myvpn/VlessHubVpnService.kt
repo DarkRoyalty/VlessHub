@@ -56,7 +56,7 @@ class VlessHubVpnService : VpnService() {
       stopTunnel()
       publicIpBefore = null
       publicIpAfter = null
-      verificationError = null
+      VlessHubVpnService.verificationError = null
       val checkErrors = mutableListOf<String>()
       val ipBeforeResult = runCatching { queryPublicIp() }
       val ipBefore = ipBeforeResult.getOrNull()
@@ -182,7 +182,7 @@ class VlessHubVpnService : VpnService() {
     isTunnelEstablished = tunnelEstablished
     if (ipBefore != null) publicIpBefore = ipBefore
     if (ipAfter != null) publicIpAfter = ipAfter
-    verificationError = verificationError
+    VlessHubVpnService.verificationError = verificationError
     if (nextState == STATE_IDLE || nextState == STATE_ERROR) {
       publicIpAfter = null
       verificationError = null
