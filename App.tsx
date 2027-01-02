@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
+import { buildXrayConfig } from './src/core/vless/buildXrayConfig';
 import { vpnRuntime, type NetworkDiagnostics, type UiPreferences } from './modules/vlesshub-vpn/src';
 
 type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'> & { favorite: boolean };
@@ -49,6 +50,8 @@ const App = () => {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editedName, setEditedName] = useState('');
   const [diagnostics, setDiagnostics] = useState<NetworkDiagnostics>(emptyDiagnostics);
+  const [vpnStatus, setVpnStatus] = useState(vpnRuntime.getStatus());
+  const [connectingIndex, setConnectingIndex] = useState<number | null>(null);
 
   const refreshDiagnostics = useCallback(() => {
     setDiagnostics(vpnRuntime.getNetworkDiagnostics());
@@ -101,6 +104,43 @@ const App = () => {
     refreshDiagnostics();
     return () => { active = false; };
   }, [refreshDiagnostics]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setVpnStatus(vpnRuntime.getStatus()), 700);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleConnect = async (index: number) => {
+    setConnectingIndex(index);
+    setError('');
+    try {
+      const stored = await vpnRuntime.loadProfiles();
+      const existing: unknown = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(existing) || !existing.every(isVlessProfile)) {
+        throw new Error('Не удалось прочитать профиль из защищённого хранилища.');
+      }
+      const profile = existing[index] as VlessProfile | undefined;
+      if (!profile) throw new Error('Выбранный профиль больше не существует.');
+
+      if (!vpnRuntime.hasPermission()) {
+        const granted = await vpnRuntime.requestPermission();
+        if (!granted) throw new Error('Разрешение Android VPN не предоставлено.');
+      }
+
+      await vpnRuntime.start(buildXrayConfig(profile));
+      setVpnStatus(vpnRuntime.getStatus());
+    } catch (connectError) {
+      setError(connectError instanceof Error ? connectError.message : 'Не удалось запустить VPN.');
+      setVpnStatus(vpnRuntime.getStatus());
+    } finally {
+      setConnectingIndex(null);
+    }
+  };
+
+  const handleDisconnect = () => {
+    vpnRuntime.stop();
+    setVpnStatus(vpnRuntime.getStatus());
+  };
 
   const handleImport = async () => {
     const result = parseVlessUri(link);
@@ -302,14 +342,15 @@ const App = () => {
             <View style={styles.statusCard}>
               <View style={styles.statusTopRow}>
                 <Text style={styles.sectionEyebrow}>СОСТОЯНИЕ VPN</Text>
-                <View style={styles.statusPill}><View style={styles.statusDot} /><Text style={styles.statusPillText}>Движок не готов</Text></View>
+                <View style={styles.statusPill}><View style={[styles.statusDot, vpnStatus.connected && styles.statusDotConnected]} /><Text style={styles.statusPillText}>{vpnStatus.connected ? 'Подключено' : vpnStatus.state === 'starting' ? 'Запуск' : vpnStatus.state === 'error' ? 'Ошибка' : 'Отключено'}</Text></View>
               </View>
               <Text style={styles.statusTitle}>VlessHub</Text>
-              <Text style={styles.statusDescription}>Профили можно импортировать и хранить локально. Подключение не включено, поэтому статус туннеля не будет выдаваться за активный.</Text>
-              <View style={styles.connectButtonDisabled}>
-                <ActivityIndicator size="small" color="#9AA8C2" />
-                <Text style={styles.connectButtonText}>VPN пока недоступен</Text>
-              </View>
+              <Text style={styles.statusDescription}>{vpnStatus.connected ? 'Туннель установлен, Xray сообщает о работающем движке.' : vpnStatus.state === 'starting' ? 'Android создал запрос на запуск. Ожидается подтверждение Xray.' : vpnStatus.state === 'error' ? (vpnStatus.error || 'Xray не смог запустить туннель.') : 'Выберите сохранённый профиль ниже, чтобы запустить Xray через Android VpnService.'}</Text>
+              {(vpnStatus.connected || vpnStatus.state === 'starting') ? (
+                <TouchableOpacity style={styles.connectButton} onPress={handleDisconnect}>
+                  <Text style={styles.connectButtonText}>ОСТАНОВИТЬ VPN</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             <View style={styles.sectionHeader}>
@@ -338,7 +379,14 @@ const App = () => {
                   <TouchableOpacity style={styles.iconAction} onPress={() => { setEditingIndex(index); setEditedName(item.name); }} disabled={saving || editingIndex !== null}>
                     <Text style={styles.smallActionText}>✎</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProfile(index)} disabled={saving}>
+                  <TouchableOpacity
+                    style={styles.profileConnectButton}
+                    onPress={() => handleConnect(index)}
+                    disabled={saving || connectingIndex !== null || vpnStatus.connected || vpnStatus.state === 'starting'}
+                  >
+                    <Text style={styles.profileConnectButtonText}>{connectingIndex === index ? 'ЗАПУСК…' : 'ПОДКЛЮЧИТЬ'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProfile(index)} disabled={saving || connectingIndex !== null}>
                     <Text style={styles.deleteButtonText}>УДАЛИТЬ</Text>
                   </TouchableOpacity>
                 </View>
@@ -409,8 +457,9 @@ const styles = StyleSheet.create({
   statusPillText: { color: '#E8D9C3', fontSize: 10, fontWeight: '700' },
   statusTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 8 },
   statusDescription: { color: '#A0ADC4', fontSize: 13, lineHeight: 20, marginBottom: 18 },
-  connectButtonDisabled: { minHeight: 50, borderRadius: 15, backgroundColor: '#26334B', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  connectButtonText: { color: '#AEBBD0', fontSize: 13, fontWeight: '700' },
+  connectButton: { minHeight: 48, borderRadius: 15, backgroundColor: '#352532', alignItems: 'center', justifyContent: 'center' },
+  connectButtonText: { color: '#F0A5B0', fontSize: 13, fontWeight: '800' },
+  statusDotConnected: { backgroundColor: '#51D39A' },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   sectionTitle: { color: '#F3F6FC', fontSize: 17, fontWeight: '800' },
   sectionCount: { color: '#8391A9', fontSize: 12 },
@@ -432,6 +481,8 @@ const styles = StyleSheet.create({
   profileName: { color: '#F2F5FB', fontSize: 14, fontWeight: '700', marginBottom: 3 },
   profileAddress: { color: '#A0ADC4', fontSize: 11 },
   profileMeta: { color: '#8198C7', fontSize: 10, marginTop: 4, fontWeight: '700' },
+  profileConnectButton: { backgroundColor: '#1C3264', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 7, marginTop: 4, marginBottom: 4 },
+  profileConnectButtonText: { color: '#AFC4FF', fontSize: 8, fontWeight: '800' },
   deleteButton: { backgroundColor: '#352532', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 7, marginLeft: 8 },
   deleteButtonText: { color: '#F0A5B0', fontSize: 8, fontWeight: '800' },
   importCard: { backgroundColor: '#111A2D', borderRadius: 20, borderWidth: 1, borderColor: '#263653', padding: 18, marginTop: 18 },
