@@ -6,6 +6,11 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import com.art412.myvpn.network.AndroidNetworkObserver
+import com.art412.myvpn.subscriptions.SubscriptionStore
+import com.art412.myvpn.subscriptions.SubscriptionSync
+import com.art412.myvpn.subscriptions.SubscriptionSyncScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -111,6 +116,7 @@ class VlessHubVpnModule : Module() {
 
     OnCreate {
       val context = appContext.reactContext
+      if (context != null) SubscriptionSyncScheduler.schedule(context)
       if (context != null) {
         networkObserver = AndroidNetworkObserver(context) { observation ->
           sendEvent("onNetworkObservation", observation.asMap())
@@ -292,6 +298,65 @@ class VlessHubVpnModule : Module() {
           false
         }
       }
+    }
+
+
+    AsyncFunction("addSubscriptionSource") { name: String, url: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      val source = SubscriptionStore(context).addSource(name, url)
+      mapOf("id" to source.id, "name" to source.name, "url" to source.url,
+        "createdAt" to source.createdAt, "lastSyncAt" to source.lastSyncAt,
+        "lastSha256" to source.lastSha256, "lastError" to source.lastError)
+    }
+
+    AsyncFunction("listSubscriptionSources") {
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).listSources().map { s ->
+        mapOf("id" to s.id, "name" to s.name, "url" to s.url,
+          "createdAt" to s.createdAt, "lastSyncAt" to s.lastSyncAt,
+          "lastSha256" to s.lastSha256, "lastError" to s.lastError)
+      }
+    }
+
+    AsyncFunction("renameSubscriptionSource") { id: String, name: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).renameSource(id, name)
+      null
+    }
+
+    AsyncFunction("deleteSubscriptionSource") { id: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).deleteSource(id)
+      null
+    }
+
+    AsyncFunction("syncSubscriptionSource") { id: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      val store = SubscriptionStore(context)
+      val source = store.listSources().firstOrNull { it.id == id } ?: error("Источник не найден")
+      SubscriptionSync(store).sync(source).let { s ->
+        mapOf("sourceId" to s.sourceId, "sha256" to s.sha256, "sizeBytes" to s.sizeBytes,
+          "createdAt" to s.createdAt, "fileName" to s.fileName)
+      }
+    }
+
+    AsyncFunction("scheduleSubscriptionSync") {
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionSyncScheduler.syncNow(context)
+      null
+    }
+
+    AsyncFunction("listSubscriptionSnapshots") { sourceId: String? ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).listSnapshots(sourceId).map { s ->
+        mapOf("sourceId" to s.sourceId, "sha256" to s.sha256,
+          "sizeBytes" to s.sizeBytes, "createdAt" to s.createdAt, "fileName" to s.fileName)
+      }
+    }
+
+    AsyncFunction("readSubscriptionSnapshot") { sourceId: String, fileName: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).readSnapshot(sourceId, fileName)
     }
 
     Function("getNetworkObservation") {
