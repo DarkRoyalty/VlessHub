@@ -56,7 +56,11 @@ class VlessHubVpnService : VpnService() {
       stopTunnel()
       publicIpBefore = null
       publicIpAfter = null
-      val ipBefore = queryPublicIp()
+      verificationError = null
+      val checkErrors = mutableListOf<String>()
+      val ipBeforeResult = runCatching { queryPublicIp() }
+      val ipBefore = ipBeforeResult.getOrNull()
+      ipBeforeResult.exceptionOrNull()?.let { checkErrors.add("IP до подключения: ${it.message ?: "сервис недоступен"}") }
       publishState(STATE_STARTING, null, false, ipBefore)
       val established = Builder()
         .setSession("VlessHub")
@@ -76,9 +80,18 @@ class VlessHubVpnService : VpnService() {
       XrayEngine.start(configJson, established.fd)
       check(XrayEngine.isRunning()) { "Xray did not enter the running state" }
 
-      publishState(STATE_VERIFYING, null, true)
-      val ipAfter = queryPublicIp()
-      publishState(STATE_CONNECTED, null, true, ipBefore, ipAfter)
+      publishState(STATE_VERIFYING, null, true, ipBefore)
+      val ipAfterResult = runCatching { queryPublicIp() }
+      val ipAfter = ipAfterResult.getOrNull()
+      ipAfterResult.exceptionOrNull()?.let { checkErrors.add("IP через VPN: ${it.message ?: "сервис недоступен"}") }
+      publishState(
+        STATE_CONNECTED,
+        null,
+        true,
+        ipBefore,
+        ipAfter,
+        checkErrors.takeIf { it.isNotEmpty() }?.joinToString("; ")
+      )
     } catch (error: Exception) {
       runCatching { XrayEngine.stop() }
       runCatching { tunInterface?.close() }
@@ -161,15 +174,18 @@ class VlessHubVpnService : VpnService() {
     error: String?,
     tunnelEstablished: Boolean,
     ipBefore: String? = null,
-    ipAfter: String? = null
+    ipAfter: String? = null,
+    verificationError: String? = null
   ) {
     state = nextState
     lastError = error
     isTunnelEstablished = tunnelEstablished
     if (ipBefore != null) publicIpBefore = ipBefore
     if (ipAfter != null) publicIpAfter = ipAfter
+    this.verificationError = verificationError
     if (nextState == STATE_IDLE || nextState == STATE_ERROR) {
       publicIpAfter = null
+      this.verificationError = null
     }
   }
 
@@ -214,12 +230,18 @@ class VlessHubVpnService : VpnService() {
     var publicIpAfter: String? = null
       private set
 
+    @Volatile
+    var verificationError: String? = null
+      private set
+
     fun status(): Map<String, Any?> = mapOf(
       "state" to state,
       "connected" to (state == STATE_CONNECTED),
       "tunnelEstablished" to isTunnelEstablished,
       "ipBefore" to publicIpBefore,
       "ipAfter" to publicIpAfter,
+      "trafficVerified" to (state == STATE_CONNECTED && publicIpAfter != null),
+      "verificationError" to verificationError,
       "error" to lastError
     )
   }
