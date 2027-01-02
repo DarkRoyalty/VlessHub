@@ -279,15 +279,18 @@ class VlessHubVpnModule : Module() {
     }
 
     Function("stop") {
-      val context = appContext.reactContext ?: return@Function false
-      if (VlessHubVpnService.state == VlessHubVpnService.STATE_IDLE) return@Function false
-      try {
-        context.startService(
-          Intent(context, VlessHubVpnService::class.java).setAction(VlessHubVpnService.ACTION_STOP)
-        )
-        true
-      } catch (_: Exception) {
+      val context = appContext.reactContext
+      if (context == null || VlessHubVpnService.state == VlessHubVpnService.STATE_IDLE) {
         false
+      } else {
+        try {
+          context.startService(
+            Intent(context, VlessHubVpnService::class.java).setAction(VlessHubVpnService.ACTION_STOP)
+          )
+          true
+        } catch (_: Exception) {
+          false
+        }
       }
     }
 
