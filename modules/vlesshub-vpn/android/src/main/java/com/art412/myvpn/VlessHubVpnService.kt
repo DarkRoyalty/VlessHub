@@ -8,6 +8,8 @@ import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import javax.net.ssl.HttpsURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 class VlessHubVpnService : VpnService() {
@@ -51,6 +53,7 @@ class VlessHubVpnService : VpnService() {
   private fun startTunnel(configJson: String, startId: Int) {
     try {
       XrayEngine.initialize(this)
+      val ipBefore = queryPublicIp()
       stopTunnel()
       publishState(STATE_STARTING, null, false)
       val established = Builder()
@@ -71,12 +74,14 @@ class VlessHubVpnService : VpnService() {
       XrayEngine.start(configJson, established.fd)
       check(XrayEngine.isRunning()) { "Xray did not enter the running state" }
 
-      publishState(STATE_CONNECTED, null, true)
+      publishState(STATE_VERIFYING, null, true)
+      val ipAfter = queryPublicIp()
+      publishState(STATE_CONNECTED, null, true, ipBefore, ipAfter)
     } catch (error: Exception) {
       runCatching { XrayEngine.stop() }
       runCatching { tunInterface?.close() }
       tunInterface = null
-      publishState(STATE_ERROR, error.message ?: "Xray failed to start", false)
+      publishState(STATE_ERROR, error.message ?: "Xray failed to start or pass the traffic check", false)
       stopForeground(STOP_FOREGROUND_REMOVE)
       stopSelf(startId)
     }
@@ -130,10 +135,40 @@ class VlessHubVpnService : VpnService() {
       .build()
   }
 
-  private fun publishState(nextState: String, error: String?, tunnelEstablished: Boolean) {
+  private fun queryPublicIp(): String {
+    val connection = (URL(PUBLIC_IP_CHECK_URL).openConnection() as HttpsURLConnection).apply {
+      connectTimeout = PUBLIC_IP_TIMEOUT_MS
+      readTimeout = PUBLIC_IP_TIMEOUT_MS
+      requestMethod = "GET"
+      setRequestProperty("Accept", "text/plain")
+      setRequestProperty("Cache-Control", "no-cache")
+    }
+    try {
+      val value = connection.inputStream.bufferedReader().use { it.readText() }.trim()
+      require(value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) {
+        "Public IP check returned an invalid address"
+      }
+      return value
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private fun publishState(
+    nextState: String,
+    error: String?,
+    tunnelEstablished: Boolean,
+    ipBefore: String? = null,
+    ipAfter: String? = null
+  ) {
     state = nextState
     lastError = error
     isTunnelEstablished = tunnelEstablished
+    if (ipBefore != null) publicIpBefore = ipBefore
+    if (ipAfter != null) publicIpAfter = ipAfter
+    if (nextState == STATE_IDLE || nextState == STATE_ERROR) {
+      publicIpAfter = null
+    }
   }
 
   companion object {
@@ -148,9 +183,12 @@ class VlessHubVpnService : VpnService() {
     private const val IPV6_TUN_ADDRESS = "fd11:5:0:1::1"
     private const val IPV4_DNS = "1.1.1.1"
     private const val IPV6_DNS = "2606:4700:4700::1111"
+    private const val PUBLIC_IP_CHECK_URL = "https://api.ipify.org"
+    private const val PUBLIC_IP_TIMEOUT_MS = 8000
 
     const val STATE_IDLE = "idle"
     const val STATE_STARTING = "starting"
+    const val STATE_VERIFYING = "verifying"
     const val STATE_CONNECTED = "connected"
     const val STATE_ERROR = "error"
 
@@ -166,10 +204,20 @@ class VlessHubVpnService : VpnService() {
     var isTunnelEstablished: Boolean = false
       private set
 
+    @Volatile
+    var publicIpBefore: String? = null
+      private set
+
+    @Volatile
+    var publicIpAfter: String? = null
+      private set
+
     fun status(): Map<String, Any?> = mapOf(
       "state" to state,
       "connected" to (state == STATE_CONNECTED),
       "tunnelEstablished" to isTunnelEstablished,
+      "ipBefore" to publicIpBefore,
+      "ipAfter" to publicIpAfter,
       "error" to lastError
     )
   }
