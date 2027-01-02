@@ -54,6 +54,10 @@ jobs:
         working-directory: modules/vlesshub-vpn/xray-bridge
         run: go mod tidy
 
+      - name: Test Xray bridge
+        working-directory: modules/vlesshub-vpn/xray-bridge
+        run: go test ./...
+
       - name: Build Xray Android AAR
         working-directory: modules/vlesshub-vpn/xray-bridge
         run: |
