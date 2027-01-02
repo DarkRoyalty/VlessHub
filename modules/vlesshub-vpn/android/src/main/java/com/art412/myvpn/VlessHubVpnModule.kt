@@ -324,6 +324,12 @@ class VlessHubVpnModule : Module() {
       null
     }
 
+    AsyncFunction("updateSubscriptionSource") { id: String, name: String, url: String ->
+      val context = appContext.reactContext ?: error("Android context unavailable")
+      SubscriptionStore(context).updateSource(id, name, url)
+      null
+    }
+
     AsyncFunction("deleteSubscriptionSource") { id: String ->
       val context = appContext.reactContext ?: error("Android context unavailable")
       SubscriptionStore(context).deleteSource(id)
