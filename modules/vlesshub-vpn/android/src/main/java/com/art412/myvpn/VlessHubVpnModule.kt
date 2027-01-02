@@ -3,6 +3,7 @@ package com.art412.myvpn
 import android.app.Activity
 import android.content.Context
 import android.net.VpnService
+import android.os.Build
 import com.art412.myvpn.network.AndroidNetworkObserver
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -248,18 +249,45 @@ class VlessHubVpnModule : Module() {
       }
     }
 
-    AsyncFunction("start") { promise: Promise ->
-      // Fail closed until a real VLESS engine is bundled and wired to the TUN descriptor.
-      promise.reject(
-        "VPN_ENGINE_NOT_READY",
-        "The VLESS engine is not integrated yet. No VPN tunnel was started.",
-        null
-      )
+    AsyncFunction("start") { configJson: String, promise: Promise ->
+      try {
+        require(configJson.isNotBlank() && configJson.toByteArray(StandardCharsets.UTF_8).size <= MAX_PROFILE_JSON_BYTES) {
+          "Xray configuration is empty or too large"
+        }
+        val context = appContext.reactContext
+          ?: throw IllegalStateException("Android context is unavailable")
+        if (VpnService.prepare(context) != null) {
+          throw SecurityException("VPN permission has not been granted")
+        }
+
+        val intent = Intent(context, VlessHubVpnService::class.java).apply {
+          action = VlessHubVpnService.ACTION_START
+          putExtra(VlessHubVpnService.EXTRA_CONFIG_JSON, configJson)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          context.startForegroundService(intent)
+        } else {
+          context.startService(intent)
+        }
+        promise.resolve(null)
+      } catch (error: SecurityException) {
+        promise.reject("VPN_PERMISSION_REQUIRED", error.message ?: "VPN permission is required", error)
+      } catch (error: Exception) {
+        promise.reject("VPN_START_FAILED", error.message ?: "Could not start VPN service", error)
+      }
     }
 
     Function("stop") {
-      // No tunnel can be running in this foundation-only build.
-      false
+      val context = appContext.reactContext ?: return@Function false
+      if (VlessHubVpnService.state == VlessHubVpnService.STATE_IDLE) return@Function false
+      try {
+        context.startService(
+          Intent(context, VlessHubVpnService::class.java).setAction(VlessHubVpnService.ACTION_STOP)
+        )
+        true
+      } catch (_: Exception) {
+        false
+      }
     }
 
     Function("getNetworkObservation") {
@@ -284,11 +312,7 @@ class VlessHubVpnModule : Module() {
     }
 
     Function("getStatus") {
-      mapOf(
-        "state" to "engine_not_ready",
-        "connected" to false,
-        "tunnelEstablished" to false
-      )
+      VlessHubVpnService.status()
     }
   }
 }
