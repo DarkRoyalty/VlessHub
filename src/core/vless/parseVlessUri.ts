@@ -32,12 +32,9 @@ const SUPPORTED_NETWORKS = new Set([
   'raw',
   'ws',
   'grpc',
-  'http',
   'httpupgrade',
   'xhttp',
   'splithttp',
-  'kcp',
-  'quic',
 ]);
 
 function readOptional(params: URLSearchParams, key: string): string | undefined {
