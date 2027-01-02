@@ -2,9 +2,14 @@ import { Platform } from 'react-native';
 import { requireNativeModule } from 'expo-modules-core';
 
 export type VpnRuntimeStatus = {
-  state: 'engine_not_ready' | 'idle' | 'starting' | 'connected' | 'stopping' | 'error';
+  state: 'engine_not_ready' | 'idle' | 'starting' | 'verifying' | 'connected' | 'stopping' | 'error';
   connected: boolean;
   tunnelEstablished: boolean;
+  ipBefore?: string | null;
+  ipAfter?: string | null;
+  trafficVerified?: boolean;
+  verificationError?: string | null;
+  error?: string | null;
 };
 
 export type NetworkObservation = {
@@ -31,7 +36,7 @@ type VlessHubVpnNative = {
   clearProfiles(): Promise<void>;
   loadUiPreferences(): UiPreferences;
   saveUiPreferences(json: string): Promise<void>;
-  start(): Promise<void>;
+  start(configJson: string): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
   getNetworkObservation(): NetworkObservation;
@@ -58,9 +63,9 @@ export const vpnRuntime = {
   clearProfiles: () => nativeModule ? nativeModule.clearProfiles() : unavailable(),
   loadUiPreferences: (): UiPreferences => nativeModule?.loadUiPreferences() ?? { compactCards: false, hideAddresses: false },
   saveUiPreferences: (json: string) => nativeModule ? nativeModule.saveUiPreferences(json) : unavailable(),
-  start: () =>
+  start: (configJson: string) =>
     nativeModule
-      ? nativeModule.start()
+      ? nativeModule.start(configJson)
       : Promise.reject(new Error('Android VPN service is unavailable.')),
   stop: () => nativeModule?.stop() ?? false,
   getNetworkObservation: (): NetworkObservation =>
