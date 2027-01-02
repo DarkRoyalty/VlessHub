@@ -185,7 +185,7 @@ class VlessHubVpnService : VpnService() {
     VlessHubVpnService.verificationError = verificationError
     if (nextState == STATE_IDLE || nextState == STATE_ERROR) {
       publicIpAfter = null
-      verificationError = null
+      VlessHubVpnService.verificationError = null
     }
   }
 
