@@ -41,6 +41,7 @@ const App = () => {
   const [profiles, setProfiles] = useState<VlessProfileSummary[]>([]);
   const [error, setError] = useState('');
   const [storageReady, setStorageReady] = useState(false);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [screen, setScreen] = useState<'home' | 'settings' | 'diagnostics'>('home');
   const [compactCards, setCompactCards] = useState(false);
@@ -83,7 +84,10 @@ const App = () => {
         setStorageReady(true);
       })
       .catch(() => {
-        if (active) setError('Не удалось открыть защищённое хранилище. Сохранение отключено, чтобы не перезаписать данные.');
+        if (active) {
+        setStorageFailed(true);
+        setError('Не удалось открыть защищённое хранилище. Сохранение отключено, чтобы не перезаписать данные.');
+      }
       });
     try {
       const preferences = vpnRuntime.loadUiPreferences();
@@ -310,7 +314,7 @@ const App = () => {
 
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Мои профили</Text>
-              <Text style={styles.sectionCount}>{storageReady ? profiles.length + ' / 100' : 'Загрузка…'}</Text>
+              <Text style={styles.sectionCount}>{storageReady ? profiles.length + ' / 100' : storageFailed ? 'Хранилище недоступно' : 'Загрузка…'}</Text>
             </View>
 
             {profiles.length ? profiles.map((item, index) => (
@@ -362,7 +366,7 @@ const App = () => {
               />
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
               <TouchableOpacity style={[styles.importButton, (!link.trim() || !storageReady) && styles.importButtonDisabled]} onPress={handleImport} disabled={!link.trim() || !storageReady || saving}>
-                <Text style={styles.importButtonText}>{saving ? 'Сохранение…' : !storageReady ? 'Подготовка хранилища…' : 'Проверить и добавить'}</Text>
+                <Text style={styles.importButtonText}>{saving ? 'Сохранение…' : storageFailed ? 'Хранилище недоступно' : !storageReady ? 'Подготовка хранилища…' : 'Проверить и добавить'}</Text>
               </TouchableOpacity>
               <Text style={styles.privacyNote}>UUID и полная ссылка не выводятся в карточках. Не публикуйте конфигурации: они могут содержать данные доступа.</Text>
             </View>
