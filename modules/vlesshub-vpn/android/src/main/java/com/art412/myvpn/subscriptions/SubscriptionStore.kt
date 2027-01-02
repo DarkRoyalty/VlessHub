@@ -116,15 +116,22 @@ class SubscriptionStore(private val context: Context) {
     } finally { temp.delete() }
 
     val old = listSnapshots()
-    if (old.none { it.sourceId == sourceId && it.sha256 == sha }) {
-      writeSnapshots(old + SnapshotMetadata(sourceId, sha, content.size.toLong(), now, fileName))
-    } else {
+    val existing = old.firstOrNull { it.sourceId == sourceId && it.sha256 == sha }
+    val snapshot = existing ?: SnapshotMetadata(sourceId, sha, content.size.toLong(), now, fileName)
+    if (existing != null) {
       target.delete()
+    } else {
+      val sourceHistory = (old.filter { it.sourceId == sourceId } + snapshot)
+        .sortedByDescending { it.createdAt }
+      val retained = sourceHistory.take(MAX_SNAPSHOTS_PER_SOURCE)
+      val retainedNames = retained.map { it.fileName }.toSet()
+      sourceHistory.filterNot { it.fileName in retainedNames }.forEach { File(dir, it.fileName).delete() }
+      writeSnapshots(old.filterNot { it.sourceId == sourceId } + retained)
     }
     writeSources(listSources().map {
       if (it.id == sourceId) it.copy(lastSyncAt = now, lastSha256 = sha, lastError = null) else it
     })
-    return SnapshotMetadata(sourceId, sha, content.size.toLong(), now, fileName)
+    return snapshot
   }
 
   suspend fun recordError(sourceId: String, message: String) {
@@ -166,5 +173,5 @@ class SubscriptionStore(private val context: Context) {
     return uri.toASCIIString()
   }
 
-  companion object { const val MAX_DOCUMENT_BYTES = 2 * 1024 * 1024 }
+  companion object { const val MAX_DOCUMENT_BYTES = 2 * 1024 * 1024; const val MAX_SNAPSHOTS_PER_SOURCE = 50 }
 }
