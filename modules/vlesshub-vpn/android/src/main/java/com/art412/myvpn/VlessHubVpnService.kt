@@ -50,7 +50,7 @@ class VlessHubVpnService : VpnService() {
 
   private fun startTunnel(configJson: String, startId: Int) {
     try {
-      XrayEngine.initialize(applicationContext)
+      XrayEngine.initialize(this)
       stopTunnel()
       publishState(STATE_STARTING, null, false)
       val established = Builder()
