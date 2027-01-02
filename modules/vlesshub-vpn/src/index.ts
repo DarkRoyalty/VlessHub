@@ -7,6 +7,8 @@ export type VpnRuntimeStatus = {
   tunnelEstablished: boolean;
   ipBefore?: string | null;
   ipAfter?: string | null;
+  trafficVerified?: boolean;
+  verificationError?: string | null;
   error?: string | null;
 };
 
