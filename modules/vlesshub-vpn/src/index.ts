@@ -28,7 +28,23 @@ export type NetworkDiagnostics = NetworkObservation & {
   packetLossPercent: number | null;
 };
 
+export type SubscriptionSource = {
+  id: string; name: string; url: string; createdAt: number;
+  lastSyncAt: number | null; lastSha256: string | null; lastError: string | null;
+};
+export type SubscriptionSnapshot = {
+  sourceId: string; sha256: string; sizeBytes: number; createdAt: number; fileName: string;
+};
+
 type VlessHubVpnNative = {
+  addSubscriptionSource(name: string, url: string): Promise<SubscriptionSource>;
+  listSubscriptionSources(): Promise<SubscriptionSource[]>;
+  renameSubscriptionSource(id: string, name: string): Promise<void>;
+  deleteSubscriptionSource(id: string): Promise<void>;
+  syncSubscriptionSource(id: string): Promise<SubscriptionSnapshot>;
+  scheduleSubscriptionSync(): Promise<void>;
+  listSubscriptionSnapshots(sourceId: string | null): Promise<SubscriptionSnapshot[]>;
+  readSubscriptionSnapshot(sourceId: string, fileName: string): Promise<string>;
   hasPermission(): boolean;
   requestPermission(): Promise<boolean>;
   saveProfiles(json: string): Promise<void>;
@@ -50,6 +66,24 @@ const nativeModule =
 
 const unavailable = () =>
   Promise.reject(new Error('Secure profile storage is available only in an Android native build.'));
+
+export const subscriptionManager = {
+  isAvailable: Platform.OS === 'android' && nativeModule !== null,
+  addSource: (name: string, url: string) => nativeModule
+    ? nativeModule.addSubscriptionSource(name, url) : unavailable(),
+  listSources: () => nativeModule ? nativeModule.listSubscriptionSources() : unavailable(),
+  renameSource: (id: string, name: string) => nativeModule
+    ? nativeModule.renameSubscriptionSource(id, name) : unavailable(),
+  deleteSource: (id: string) => nativeModule
+    ? nativeModule.deleteSubscriptionSource(id) : unavailable(),
+  syncSource: (id: string) => nativeModule
+    ? nativeModule.syncSubscriptionSource(id) : unavailable(),
+  syncNow: () => nativeModule ? nativeModule.scheduleSubscriptionSync() : unavailable(),
+  listSnapshots: (sourceId: string | null = null) => nativeModule
+    ? nativeModule.listSubscriptionSnapshots(sourceId) : unavailable(),
+  readSnapshot: (sourceId: string, fileName: string) => nativeModule
+    ? nativeModule.readSubscriptionSnapshot(sourceId, fileName) : unavailable(),
+};
 
 export const vpnRuntime = {
   isAvailable: Platform.OS === 'android' && nativeModule !== null,
