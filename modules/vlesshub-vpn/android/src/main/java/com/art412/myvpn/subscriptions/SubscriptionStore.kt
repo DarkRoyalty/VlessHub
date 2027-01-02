@@ -71,6 +71,16 @@ class SubscriptionStore(private val context: Context) {
     writeSources(current.map { if (it.id == id) it.copy(name = clean) else it })
   }
 
+  suspend fun updateSource(id: String, name: String, url: String) {
+    val cleanName = name.trim()
+    require(cleanName.isNotBlank() && cleanName.length <= 80) { "Название должно содержать от 1 до 80 символов" }
+    val cleanUrl = validateUrl(url)
+    val current = listSources()
+    require(current.any { it.id == id }) { "Источник не найден" }
+    require(current.none { it.id != id && it.url == cleanUrl }) { "Этот URL уже добавлен" }
+    writeSources(current.map { if (it.id == id) it.copy(name = cleanName, url = cleanUrl) else it })
+  }
+
   suspend fun deleteSource(id: String) {
     writeSources(listSources().filterNot { it.id == id })
     val metadata = listSnapshots().filterNot { it.sourceId == id }
@@ -149,6 +159,7 @@ class SubscriptionStore(private val context: Context) {
   }
 
   private fun validateUrl(value: String): String {
+    require(value.length <= 2048) { "URL слишком длинный" }
     val uri = java.net.URI(value.trim()).normalize()
     require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
       uri.userInfo == null && uri.fragment == null) { "Разрешены только HTTPS URL без встроенных учётных данных" }
