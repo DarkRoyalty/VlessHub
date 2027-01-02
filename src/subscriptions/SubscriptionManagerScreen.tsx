@@ -14,6 +14,7 @@ export default function SubscriptionManagerScreen() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameUrl, setRenameUrl] = useState('');
 
   const refresh = useCallback(async () => {
     try {
@@ -65,7 +66,7 @@ export default function SubscriptionManagerScreen() {
 
   const rename = async (id: string) => {
     setBusy(true);
-    try { await subscriptionManager.renameSource(id, renameValue); setRenameId(null); await refresh(); }
+    try { await subscriptionManager.updateSource(id, renameValue, renameUrl); setRenameId(null); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Не удалось переименовать источник'); }
     finally { setBusy(false); }
   };
@@ -99,10 +100,13 @@ export default function SubscriptionManagerScreen() {
       {sources.map(source => (
         <View key={source.id} style={styles.card}>
           {renameId === source.id ? (
-            <View style={styles.inline}>
-              <TextInput value={renameValue} onChangeText={setRenameValue} style={[styles.input, styles.flex]} placeholder="Новое название" placeholderTextColor="#71809A" />
-              <TouchableOpacity onPress={() => void rename(source.id)} style={styles.mini}><Text style={styles.secondaryText}>Сохранить</Text></TouchableOpacity>
-              <TouchableOpacity onPress={() => setRenameId(null)} style={styles.mini}><Text style={styles.secondaryText}>Отмена</Text></TouchableOpacity>
+            <View>
+              <TextInput value={renameValue} onChangeText={setRenameValue} style={styles.input} placeholder="Новое название" placeholderTextColor="#71809A" />
+              <TextInput value={renameUrl} onChangeText={setRenameUrl} style={styles.input} placeholder="Новый HTTPS URL" placeholderTextColor="#71809A" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+              <View style={styles.actions}>
+                <TouchableOpacity onPress={() => void rename(source.id)} style={styles.mini}><Text style={styles.secondaryText}>Сохранить</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => setRenameId(null)} style={styles.mini}><Text style={styles.secondaryText}>Отмена</Text></TouchableOpacity>
+              </View>
             </View>
           ) : <Text style={styles.sourceName}>{source.name}</Text>}
           <Text style={styles.url} numberOfLines={2}>{source.url}</Text>
@@ -111,7 +115,7 @@ export default function SubscriptionManagerScreen() {
           {source.lastError ? <Text style={styles.error}>Ошибка: {source.lastError}</Text> : null}
           <View style={styles.actions}>
             <TouchableOpacity disabled={busy} onPress={() => void sync(source.id)} style={styles.mini}><Text style={styles.secondaryText}>Обновить</Text></TouchableOpacity>
-            <TouchableOpacity disabled={busy} onPress={() => { setRenameId(source.id); setRenameValue(source.name); }} style={styles.mini}><Text style={styles.secondaryText}>Переименовать</Text></TouchableOpacity>
+            <TouchableOpacity disabled={busy} onPress={() => { setRenameId(source.id); setRenameValue(source.name); setRenameUrl(source.url); }} style={styles.mini}><Text style={styles.secondaryText}>Переименовать</Text></TouchableOpacity>
             <TouchableOpacity disabled={busy} onPress={() => void showHistory(source.id)} style={styles.mini}><Text style={styles.secondaryText}>История</Text></TouchableOpacity>
             <TouchableOpacity disabled={busy} onPress={() => remove(source)} style={styles.danger}><Text style={styles.dangerText}>Удалить</Text></TouchableOpacity>
           </View>
@@ -161,6 +165,4 @@ const styles = StyleSheet.create({
   history: { borderTopWidth: 1, borderTopColor: '#263653', marginTop: 12, paddingTop: 12 },
   historyTitle: { color: '#E7EDF8', fontWeight: '800', fontSize: 12 },
   snapshot: { borderBottomWidth: 1, borderBottomColor: '#263653', paddingVertical: 9 },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  flex: { flex: 1 },
 });
