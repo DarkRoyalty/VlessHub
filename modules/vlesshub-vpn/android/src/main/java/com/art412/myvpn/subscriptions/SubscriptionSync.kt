@@ -15,13 +15,19 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 class SubscriptionSync(private val store: SubscriptionStore) {
   suspend fun sync(source: SubscriptionSource): SnapshotMetadata = withContext(Dispatchers.IO) {
     val bytes = download(source.url)
     // The manager archives opaque text only. It never parses or interprets document records.
-    val text = bytes.toString(Charsets.UTF_8)
+    val text = StandardCharsets.UTF_8.newDecoder()
+      .onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+      .decode(ByteBuffer.wrap(bytes)).toString()
     require(!text.contains('\u0000')) { "Источник вернул не текстовый документ" }
     store.recordSync(source.id, bytes)
   }
