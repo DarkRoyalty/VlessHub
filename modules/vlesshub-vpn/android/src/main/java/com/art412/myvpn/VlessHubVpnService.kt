@@ -50,7 +50,9 @@ class VlessHubVpnService : VpnService() {
 
   private fun startTunnel(configJson: String, startId: Int) {
     try {
+      XrayEngine.initialize(applicationContext)
       stopTunnel()
+      publishState(STATE_STARTING, null, false)
       val established = Builder()
         .setSession("VlessHub")
         .setMtu(TUN_MTU)
@@ -66,7 +68,6 @@ class VlessHubVpnService : VpnService() {
       tunInterface = established
       publishState(STATE_STARTING, null, true)
 
-      XrayEngine.initialize(applicationContext)
       XrayEngine.start(configJson, established.fd)
       check(XrayEngine.isRunning()) { "Xray did not enter the running state" }
 
@@ -83,7 +84,7 @@ class VlessHubVpnService : VpnService() {
 
   private fun stopTunnel() {
     try {
-      if (XrayEngine.isRunning()) XrayEngine.stop()
+      runCatching { if (XrayEngine.isRunning()) XrayEngine.stop() }
     } finally {
       runCatching { tunInterface?.close() }
       tunInterface = null
