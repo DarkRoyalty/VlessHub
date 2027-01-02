@@ -31,7 +31,7 @@ type VlessHubVpnNative = {
   clearProfiles(): Promise<void>;
   loadUiPreferences(): UiPreferences;
   saveUiPreferences(json: string): Promise<void>;
-  start(): Promise<void>;
+  start(configJson: string): Promise<void>;
   stop(): boolean;
   getStatus(): VpnRuntimeStatus;
   getNetworkObservation(): NetworkObservation;
@@ -58,9 +58,9 @@ export const vpnRuntime = {
   clearProfiles: () => nativeModule ? nativeModule.clearProfiles() : unavailable(),
   loadUiPreferences: (): UiPreferences => nativeModule?.loadUiPreferences() ?? { compactCards: false, hideAddresses: false },
   saveUiPreferences: (json: string) => nativeModule ? nativeModule.saveUiPreferences(json) : unavailable(),
-  start: () =>
+  start: (configJson: string) =>
     nativeModule
-      ? nativeModule.start()
+      ? nativeModule.start(configJson)
       : Promise.reject(new Error('Android VPN service is unavailable.')),
   stop: () => nativeModule?.stop() ?? false,
   getNetworkObservation: (): NetworkObservation =>
