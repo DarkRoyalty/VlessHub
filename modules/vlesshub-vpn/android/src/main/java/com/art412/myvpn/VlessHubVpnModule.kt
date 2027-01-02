@@ -9,8 +9,9 @@ import com.art412.myvpn.network.AndroidNetworkObserver
 import com.art412.myvpn.subscriptions.SubscriptionStore
 import com.art412.myvpn.subscriptions.SubscriptionSync
 import com.art412.myvpn.subscriptions.SubscriptionSyncScheduler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -301,68 +302,121 @@ class VlessHubVpnModule : Module() {
     }
 
 
-    AsyncFunction("addSubscriptionSource") { name: String, url: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      val source = SubscriptionStore(context).addSource(name, url)
-      mapOf("id" to source.id, "name" to source.name, "url" to source.url,
-        "createdAt" to source.createdAt, "lastSyncAt" to source.lastSyncAt,
-        "lastSha256" to source.lastSha256, "lastError" to source.lastError)
-    }
-
-    AsyncFunction("listSubscriptionSources") {
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).listSources().map { s ->
-        mapOf("id" to s.id, "name" to s.name, "url" to s.url,
-          "createdAt" to s.createdAt, "lastSyncAt" to s.lastSyncAt,
-          "lastSha256" to s.lastSha256, "lastError" to s.lastError)
+    AsyncFunction("addSubscriptionSource") { name: String, url: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          val source = SubscriptionStore(context).addSource(name, url)
+          promise.resolve(mapOf("id" to source.id, "name" to source.name, "url" to source.url,
+            "createdAt" to source.createdAt, "lastSyncAt" to source.lastSyncAt,
+            "lastSha256" to source.lastSha256, "lastError" to source.lastError))
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_ADD_FAILED", error.message ?: "Could not add source", error)
+        }
       }
     }
 
-    AsyncFunction("renameSubscriptionSource") { id: String, name: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).renameSource(id, name)
-      null
-    }
-
-    AsyncFunction("updateSubscriptionSource") { id: String, name: String, url: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).updateSource(id, name, url)
-      null
-    }
-
-    AsyncFunction("deleteSubscriptionSource") { id: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).deleteSource(id)
-      null
-    }
-
-    AsyncFunction("syncSubscriptionSource") { id: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      val store = SubscriptionStore(context)
-      val source = store.listSources().firstOrNull { it.id == id } ?: error("Источник не найден")
-      SubscriptionSync(store).sync(source).let { s ->
-        mapOf("sourceId" to s.sourceId, "sha256" to s.sha256, "sizeBytes" to s.sizeBytes,
-          "createdAt" to s.createdAt, "fileName" to s.fileName)
+    AsyncFunction("listSubscriptionSources") { promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          val result = SubscriptionStore(context).listSources().map { s ->
+            mapOf("id" to s.id, "name" to s.name, "url" to s.url,
+              "createdAt" to s.createdAt, "lastSyncAt" to s.lastSyncAt,
+              "lastSha256" to s.lastSha256, "lastError" to s.lastError)
+          }
+          promise.resolve(result)
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_LIST_FAILED", error.message ?: "Could not list sources", error)
+        }
       }
     }
 
-    AsyncFunction("scheduleSubscriptionSync") {
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionSyncScheduler.syncNow(context)
-      null
-    }
-
-    AsyncFunction("listSubscriptionSnapshots") { sourceId: String? ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).listSnapshots(sourceId).map { s ->
-        mapOf("sourceId" to s.sourceId, "sha256" to s.sha256,
-          "sizeBytes" to s.sizeBytes, "createdAt" to s.createdAt, "fileName" to s.fileName)
+    AsyncFunction("renameSubscriptionSource") { id: String, name: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          SubscriptionStore(context).renameSource(id, name)
+          promise.resolve(null)
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_RENAME_FAILED", error.message ?: "Could not rename source", error)
+        }
       }
     }
 
-    AsyncFunction("readSubscriptionSnapshot") { sourceId: String, fileName: String ->
-      val context = appContext.reactContext ?: error("Android context unavailable")
-      SubscriptionStore(context).readSnapshot(sourceId, fileName)
+    AsyncFunction("updateSubscriptionSource") { id: String, name: String, url: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          SubscriptionStore(context).updateSource(id, name, url)
+          promise.resolve(null)
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_UPDATE_FAILED", error.message ?: "Could not update source", error)
+        }
+      }
+    }
+
+    AsyncFunction("deleteSubscriptionSource") { id: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          SubscriptionStore(context).deleteSource(id)
+          promise.resolve(null)
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_DELETE_FAILED", error.message ?: "Could not delete source", error)
+        }
+      }
+    }
+
+    AsyncFunction("syncSubscriptionSource") { id: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          val store = SubscriptionStore(context)
+          val source = store.listSources().firstOrNull { it.id == id } ?: error("Источник не найден")
+          val snapshot = SubscriptionSync(store).sync(source)
+          promise.resolve(mapOf("sourceId" to snapshot.sourceId, "sha256" to snapshot.sha256,
+            "sizeBytes" to snapshot.sizeBytes, "createdAt" to snapshot.createdAt, "fileName" to snapshot.fileName))
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_SYNC_FAILED", error.message ?: "Could not sync source", error)
+        }
+      }
+    }
+
+    AsyncFunction("scheduleSubscriptionSync") { promise: Promise ->
+      try {
+        val context = appContext.reactContext ?: error("Android context unavailable")
+        SubscriptionSyncScheduler.syncNow(context)
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("SUBSCRIPTION_SCHEDULE_FAILED", error.message ?: "Could not schedule sync", error)
+      }
+    }
+
+    AsyncFunction("listSubscriptionSnapshots") { sourceId: String?, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          val result = SubscriptionStore(context).listSnapshots(sourceId).map { s ->
+            mapOf("sourceId" to s.sourceId, "sha256" to s.sha256,
+              "sizeBytes" to s.sizeBytes, "createdAt" to s.createdAt, "fileName" to s.fileName)
+          }
+          promise.resolve(result)
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_HISTORY_FAILED", error.message ?: "Could not list snapshots", error)
+        }
+      }
+    }
+
+    AsyncFunction("readSubscriptionSnapshot") { sourceId: String, fileName: String, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          val context = appContext.reactContext ?: error("Android context unavailable")
+          promise.resolve(SubscriptionStore(context).readSnapshot(sourceId, fileName))
+        } catch (error: Exception) {
+          promise.reject("SUBSCRIPTION_READ_FAILED", error.message ?: "Could not read snapshot", error)
+        }
+      }
     }
 
     Function("getNetworkObservation") {
