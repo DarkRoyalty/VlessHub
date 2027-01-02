@@ -82,13 +82,13 @@ class VlessHubVpnService : VpnService() {
     }
   }
 
-  private fun stopTunnel() {
+  private fun stopTunnel(publishIdle: Boolean = true) {
     try {
       runCatching { if (XrayEngine.isRunning()) XrayEngine.stop() }
     } finally {
       runCatching { tunInterface?.close() }
       tunInterface = null
-      publishState(STATE_IDLE, null, false)
+      if (publishIdle) publishState(STATE_IDLE, null, false)
     }
   }
 
@@ -103,7 +103,7 @@ class VlessHubVpnService : VpnService() {
 
   override fun onDestroy() {
     worker.execute {
-      stopTunnel()
+      stopTunnel(publishIdle = false)
       worker.shutdown()
     }
     super.onDestroy()
