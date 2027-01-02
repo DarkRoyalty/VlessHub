@@ -5,6 +5,7 @@ export type VpnRuntimeStatus = {
   state: 'engine_not_ready' | 'idle' | 'starting' | 'connected' | 'stopping' | 'error';
   connected: boolean;
   tunnelEstablished: boolean;
+  error?: string | null;
 };
 
 export type NetworkObservation = {
