@@ -182,10 +182,10 @@ class VlessHubVpnService : VpnService() {
     isTunnelEstablished = tunnelEstablished
     if (ipBefore != null) publicIpBefore = ipBefore
     if (ipAfter != null) publicIpAfter = ipAfter
-    this.verificationError = verificationError
+    verificationError = verificationError
     if (nextState == STATE_IDLE || nextState == STATE_ERROR) {
       publicIpAfter = null
-      this.verificationError = null
+      verificationError = null
     }
   }
 
