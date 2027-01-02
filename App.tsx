@@ -14,6 +14,7 @@ import {
 import { isVlessProfile, parseVlessUri, type VlessProfile } from './src/core/vless/parseVlessUri';
 import { buildXrayConfig } from './src/core/vless/buildXrayConfig';
 import { vpnRuntime, type NetworkDiagnostics, type UiPreferences } from './modules/vlesshub-vpn/src';
+import SubscriptionManagerScreen from './src/subscriptions/SubscriptionManagerScreen';
 
 type VlessProfileSummary = Pick<VlessProfile, 'name' | 'address' | 'port' | 'security' | 'network'> & { favorite: boolean };
 
@@ -44,7 +45,7 @@ const App = () => {
   const [storageReady, setStorageReady] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [screen, setScreen] = useState<'home' | 'settings' | 'diagnostics'>('home');
+  const [screen, setScreen] = useState<'home' | 'settings' | 'diagnostics' | 'subscriptions'>('home');
   const [compactCards, setCompactCards] = useState(false);
   const [hideAddresses, setHideAddresses] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -264,6 +265,9 @@ const App = () => {
       <TouchableOpacity style={styles.navButton} onPress={() => setScreen(screen === 'settings' ? 'home' : 'settings')}>
         <Text style={styles.navButtonText}>{screen === 'settings' ? 'ГЛАВНАЯ' : 'НАСТРОЙКИ'}</Text>
       </TouchableOpacity>
+      <TouchableOpacity style={[styles.navButton, { marginLeft: 6 }]} onPress={() => setScreen(screen === 'subscriptions' ? 'home' : 'subscriptions')}>
+        <Text style={styles.navButtonText}>{screen === 'subscriptions' ? 'ГЛАВНАЯ' : 'ПОДПИСКИ'}</Text>
+      </TouchableOpacity>
     </View>
   );
 
@@ -273,7 +277,9 @@ const App = () => {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {renderHeader()}
 
-        {screen === 'settings' ? (
+        {screen === 'subscriptions' ? (
+          <SubscriptionManagerScreen />
+        ) : screen === 'settings' ? (
           <>
             <Text style={styles.pageTitle}>Настройки</Text>
             <Text style={styles.pageDescription}>Параметры интерфейса и защиты локальных данных.</Text>
