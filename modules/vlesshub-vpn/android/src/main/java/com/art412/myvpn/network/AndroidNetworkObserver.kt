@@ -83,7 +83,8 @@ class AndroidNetworkObserver(
     }
 
     override fun onLost(network: Network) {
-      publish(readObservation(connectivityManager.activeNetwork), connectivityManager.activeNetwork)
+      val active = connectivityManager.activeNetwork
+      publish(readObservation(active), active)
     }
 
     override fun onUnavailable() {
@@ -97,7 +98,8 @@ class AndroidNetworkObserver(
       connectivityManager.registerDefaultNetworkCallback(callback)
       registered = true
     }
-    publish(readObservation(connectivityManager.activeNetwork))
+    val active = connectivityManager.activeNetwork
+    publish(readObservation(active), active)
     return current
   }
 
