@@ -53,9 +53,11 @@ class VlessHubVpnService : VpnService() {
   private fun startTunnel(configJson: String, startId: Int) {
     try {
       XrayEngine.initialize(this)
-      val ipBefore = queryPublicIp()
       stopTunnel()
-      publishState(STATE_STARTING, null, false)
+      publicIpBefore = null
+      publicIpAfter = null
+      val ipBefore = queryPublicIp()
+      publishState(STATE_STARTING, null, false, ipBefore)
       val established = Builder()
         .setSession("VlessHub")
         .setMtu(TUN_MTU)
