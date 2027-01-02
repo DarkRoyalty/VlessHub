@@ -2,6 +2,7 @@ package com.art412.myvpn
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import com.art412.myvpn.network.AndroidNetworkObserver
