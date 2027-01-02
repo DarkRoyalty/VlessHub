@@ -303,7 +303,7 @@ const App = () => {
             </View>
             <View style={styles.infoCard}>
               <Text style={styles.infoTitle}>Состояние движка</Text>
-              <Text style={styles.infoBody}>VPN-движок пока не подключён к сервису. Приложение не запускает туннель и не имитирует подключение.</Text>
+              <Text style={styles.infoBody}>VPN работает через Android VpnService и Xray. Статус CONNECTED выставляется только после успешной HTTPS-проверки трафика через туннель.</Text>
             </View>
           </>
         ) : screen === 'diagnostics' ? (
@@ -342,11 +342,11 @@ const App = () => {
             <View style={styles.statusCard}>
               <View style={styles.statusTopRow}>
                 <Text style={styles.sectionEyebrow}>СОСТОЯНИЕ VPN</Text>
-                <View style={styles.statusPill}><View style={[styles.statusDot, vpnStatus.connected && styles.statusDotConnected]} /><Text style={styles.statusPillText}>{vpnStatus.connected ? 'Подключено' : vpnStatus.state === 'starting' ? 'Запуск' : vpnStatus.state === 'error' ? 'Ошибка' : 'Отключено'}</Text></View>
+                <View style={styles.statusPill}><View style={[styles.statusDot, vpnStatus.connected && styles.statusDotConnected]} /><Text style={styles.statusPillText}>{vpnStatus.connected ? 'Подключено' : vpnStatus.state === 'verifying' ? 'Проверка трафика' : vpnStatus.state === 'starting' ? 'Запуск' : vpnStatus.state === 'error' ? 'Ошибка' : 'Отключено'}</Text></View>
               </View>
               <Text style={styles.statusTitle}>VlessHub</Text>
-              <Text style={styles.statusDescription}>{vpnStatus.connected ? 'Туннель установлен, Xray сообщает о работающем движке.' : vpnStatus.state === 'starting' ? 'Android создал запрос на запуск. Ожидается подтверждение Xray.' : vpnStatus.state === 'error' ? (vpnStatus.error || 'Xray не смог запустить туннель.') : 'Выберите сохранённый профиль ниже, чтобы запустить Xray через Android VpnService.'}</Text>
-              {(vpnStatus.connected || vpnStatus.state === 'starting') ? (
+              <Text style={styles.statusDescription}>{vpnStatus.connected ? 'HTTPS-проверка через туннель прошла успешно. IP до подключения: ' + (vpnStatus.ipBefore || 'неизвестен') + '. IP через VPN: ' + (vpnStatus.ipAfter || 'неизвестен') + '.' : vpnStatus.state === 'verifying' ? 'Xray запущен. Проверяем HTTPS-запрос через TUN, прежде чем показывать CONNECTED.' : vpnStatus.state === 'starting' ? 'Android создаёт TUN и запускает Xray.' : vpnStatus.state === 'error' ? (vpnStatus.error || 'Xray не смог запустить туннель или проверить трафик.') : 'Выберите сохранённый профиль ниже, чтобы запустить Xray через Android VpnService.'}</Text>
+              {(vpnStatus.connected || vpnStatus.state === 'starting' || vpnStatus.state === 'verifying') ? (
                 <TouchableOpacity style={styles.connectButton} onPress={handleDisconnect}>
                   <Text style={styles.connectButtonText}>ОСТАНОВИТЬ VPN</Text>
                 </TouchableOpacity>
@@ -382,7 +382,7 @@ const App = () => {
                   <TouchableOpacity
                     style={styles.profileConnectButton}
                     onPress={() => handleConnect(index)}
-                    disabled={saving || connectingIndex !== null || vpnStatus.connected || vpnStatus.state === 'starting'}
+                    disabled={saving || connectingIndex !== null || vpnStatus.connected || vpnStatus.state === 'starting' || vpnStatus.state === 'verifying'}
                   >
                     <Text style={styles.profileConnectButtonText}>{connectingIndex === index ? 'ЗАПУСК…' : 'ПОДКЛЮЧИТЬ'}</Text>
                   </TouchableOpacity>
