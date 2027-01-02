@@ -9,16 +9,65 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+
+	"github.com/xtls/xray-core/transport/internet"
 
 	"github.com/xtls/xray-core/core"
 )
 
 const maxConfigBytes = 1 << 20
 
+// SocketProtector is implemented by Android and delegates to VpnService.protect.
+type SocketProtector interface {
+	Protect(fd int) bool
+}
+
 var (
-	mu      sync.Mutex
-	runtime core.Server
+	mu                 sync.Mutex
+	runtime            core.Server
+	protectorMu        sync.RWMutex
+	socketProtector    SocketProtector
+	dialerControllerOn bool
 )
+
+// SetSocketProtector installs the Android VpnService.protect callback used for
+// every outbound TCP and UDP socket created by Xray's system dialer.
+func SetSocketProtector(protector SocketProtector) error {
+	if protector == nil {
+		return errors.New("Android socket protector is required")
+	}
+
+	protectorMu.Lock()
+	socketProtector = protector
+	if dialerControllerOn {
+		protectorMu.Unlock()
+		return nil
+	}
+
+	err := internet.RegisterDialerController(func(network, address string, raw syscall.RawConn) error {
+		var protectErr error
+		controlErr := raw.Control(func(fd uintptr) {
+			protectorMu.RLock()
+			current := socketProtector
+			protectorMu.RUnlock()
+			if current == nil || !current.Protect(int(fd)) {
+				protectErr = fmt.Errorf("VpnService.protect failed for %s socket to %s", network, address)
+			}
+		})
+		if controlErr != nil {
+			return controlErr
+		}
+		return protectErr
+	})
+	if err != nil {
+		protectorMu.Unlock()
+		return fmt.Errorf("register Android socket protection: %w", err)
+	}
+	dialerControllerOn = true
+	protectorMu.Unlock()
+	return nil
+}
 
 func Start(configJSON string, tunFD int) error {
 	mu.Lock()
