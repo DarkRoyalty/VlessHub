@@ -40,6 +40,7 @@ type VlessHubVpnNative = {
   addSubscriptionSource(name: string, url: string): Promise<SubscriptionSource>;
   listSubscriptionSources(): Promise<SubscriptionSource[]>;
   renameSubscriptionSource(id: string, name: string): Promise<void>;
+  updateSubscriptionSource(id: string, name: string, url: string): Promise<void>;
   deleteSubscriptionSource(id: string): Promise<void>;
   syncSubscriptionSource(id: string): Promise<SubscriptionSnapshot>;
   scheduleSubscriptionSync(): Promise<void>;
@@ -74,6 +75,8 @@ export const subscriptionManager = {
   listSources: () => nativeModule ? nativeModule.listSubscriptionSources() : unavailable(),
   renameSource: (id: string, name: string) => nativeModule
     ? nativeModule.renameSubscriptionSource(id, name) : unavailable(),
+  updateSource: (id: string, name: string, url: string) => nativeModule
+    ? nativeModule.updateSubscriptionSource(id, name, url) : unavailable(),
   deleteSource: (id: string) => nativeModule
     ? nativeModule.deleteSubscriptionSource(id) : unavailable(),
   syncSource: (id: string) => nativeModule
