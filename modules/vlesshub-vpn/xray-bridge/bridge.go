@@ -20,10 +20,6 @@ var (
 	runtime core.Server
 )
 
-// Touch is used by the Android reflection adapter to verify that the gomobile
-// bridge was loaded and its package can be called.
-func Touch() {}
-
 func Start(configJSON string, tunFD int) error {
 	mu.Lock()
 	defer mu.Unlock()
