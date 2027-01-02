@@ -67,6 +67,7 @@ class AndroidNetworkObserver(
   // Track network identity so same-type network switches are counted.
   @Volatile
   private var currentNetwork: Network? = null
+  private var hasNetworkSnapshot = false
 
   private val startedAtMs = SystemClock.elapsedRealtime()
   private var lastChangedAtMs: Long? = null
@@ -152,15 +153,20 @@ class AndroidNetworkObserver(
 
   @Synchronized
   private fun publish(observation: NetworkObservation, network: Network?) {
-    val networkChanged = network != currentNetwork
-    if (observation != current || networkChanged) {
+    // The first callback establishes a baseline; it is not counted as a change.
+    val networkChanged = hasNetworkSnapshot && network != currentNetwork
+    hasNetworkSnapshot = true
+    val observationChanged = observation != current
+    if (observationChanged || networkChanged) {
       current = observation
       currentNetwork = network
-      val now = SystemClock.elapsedRealtime()
-      synchronized(diagnosticsLock) {
-        lastChangedAtMs = now
-        changeTimesMs.addLast(now)
-        pruneOldChanges(now)
+      if (networkChanged) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(diagnosticsLock) {
+          lastChangedAtMs = now
+          changeTimesMs.addLast(now)
+          pruneOldChanges(now)
+        }
       }
       onChanged(observation)
     }
